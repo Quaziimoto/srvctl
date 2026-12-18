@@ -7,7 +7,7 @@ import os
 import signal
 import sys
 import time
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from . import __version__
 from .checks import evaluate, exit_code, overall
@@ -20,6 +20,7 @@ from .raidplan import (
     FILESYSTEMS,
     MIN_DISKS,
     PlanError,
+    md_members,
     next_md_name,
     plan_add,
     plan_create,
@@ -157,14 +158,6 @@ def _ask(prompt: str, default: str = "") -> str:
 
 
 # ------------------------------------------------------------------ raid
-def _md_members(arrays) -> Dict[str, str]:
-    members = {}
-    for a in arrays:
-        for dev in a.members + a.failed + a.spares:
-            members[dev] = a.name
-    return members
-
-
 def _pick(eligibility: List[Eligibility], name: str) -> Eligibility:
     wanted = normalize_device(name)
     for e in eligibility:
@@ -197,8 +190,8 @@ def _kernel_ok(level: str) -> bool:
 
 
 def _create_plan(args, arrays):
-    md_members = _md_members(arrays)
-    eligibility = list_disks(runner=runner, md_members=md_members)
+    members = md_members(arrays)
+    eligibility = list_disks(runner=runner, md_members=members)
     disks = list(args.disks)
     interactive = not disks
     if interactive:
@@ -236,7 +229,7 @@ def _raid_plan(args, arrays):
         return plan_scrub(array)
     if action == "remove-disk":
         return plan_remove(array, normalize_device(args.disk))
-    eligibility = list_disks(runner=runner, md_members=_md_members(arrays))
+    eligibility = list_disks(runner=runner, md_members=md_members(arrays))
     if action == "add-disk":
         return plan_add(array, _pick(eligibility, args.disk))
     return plan_replace(array, normalize_device(args.old), _pick(eligibility, args.new))
@@ -250,7 +243,7 @@ def _run_raid(args, cfg) -> int:
         _emit(raid_list_text(arrays))
         return 0
     if action == "disks":
-        _emit(disks_table(list_disks(runner=runner, md_members=_md_members(arrays))))
+        _emit(disks_table(list_disks(runner=runner, md_members=md_members(arrays))))
         return 0
     try:
         if action == "detail":

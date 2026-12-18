@@ -6,12 +6,13 @@ import os
 import re
 import shutil
 from dataclasses import dataclass, field
-from typing import List, Optional, Set
+from typing import Callable, List, Optional, Set
 
 from .raidplan import Plan, Step
 from .util import run_cmd
 
 STEP_TIMEOUT = 6 * 3600.0  # mkfs on a large array can take a while
+OUTPUT_LINES = 20  # most lines of a step's stdout shown with show_output
 
 
 @dataclass
@@ -19,6 +20,7 @@ class ExecResult:
     ok: bool
     done: List[int] = field(default_factory=list)
     failed: Optional[int] = None
+    stopped: bool = False
     output: str = ""
 
 
@@ -80,13 +82,18 @@ def _tokens(text: str) -> Set[str]:
     return {os.path.basename(t) for t in re.split(r"[\s,]+", text.strip()) if t}
 
 
+def tokens_match(answer: str, plan: Plan) -> bool:
+    """True when the typed answer names exactly the plan's confirm tokens (any order, /dev/ and commas allowed)."""
+    return _tokens(answer) == set(plan.confirm_tokens)
+
+
 def confirm(plan: Plan, input_fn=input) -> bool:
     prompt = "Type %s to continue: " % " ".join(plan.confirm_tokens)
     try:
         answer = input_fn(prompt)
     except (KeyboardInterrupt, EOFError):
         return False
-    return _tokens(answer) == set(plan.confirm_tokens)
+    return tokens_match(answer, plan)
 
 
 def _resolve(line: str, plan: Plan, runner) -> Optional[str]:
@@ -105,13 +112,15 @@ def _resolve(line: str, plan: Plan, runner) -> Optional[str]:
     return line
 
 
-def _run_step(step: Step, plan: Plan, runner, fs_ops: FsOps) -> Optional[str]:
-    """Run one step; return None on success or an error message."""
+def _run_step(step: Step, plan: Plan, runner, fs_ops: FsOps, output: Optional[List[str]] = None) -> Optional[str]:
+    """Run one step; return None on success or an error message. A command's stdout goes into ``output``."""
     if step.argv:
         rc, out, err = runner(step.argv, timeout=STEP_TIMEOUT)
         if rc != 0:
             detail = (err.strip() or out.strip() or "no output").splitlines()[-3:]
             return "exit %d: %s" % (rc, " | ".join(detail))
+        if output is not None:
+            output.extend(out.splitlines())
         return None
     if step.edit:
         path, line = step.edit
@@ -131,7 +140,18 @@ def _run_step(step: Step, plan: Plan, runner, fs_ops: FsOps) -> Optional[str]:
     return None
 
 
-def execute(plan: Plan, runner=run_cmd, fs_ops: Optional[FsOps] = None, echo=None) -> ExecResult:
+def _output_lines(lines: List[str]) -> List[str]:
+    lines = [line for line in lines if line.strip()]
+    if len(lines) <= OUTPUT_LINES:
+        return ["    " + line for line in lines]
+    keep = OUTPUT_LINES - 1
+    return ["    " + line for line in lines[:keep]] + ["    \u2026 %d more lines" % (len(lines) - keep)]
+
+
+def execute(plan: Plan, runner=run_cmd, fs_ops: Optional[FsOps] = None, echo=None,
+            stop: Optional[Callable[[], bool]] = None, show_output: bool = False) -> ExecResult:
+    """Run the plan's steps in order. ``stop`` is asked before every step after the first;
+    when it returns True nothing more runs. ``show_output`` echoes each command's stdout."""
     fs_ops = fs_ops or FsOps()
     result = ExecResult(ok=True)
     lines: List[str] = []
@@ -142,22 +162,35 @@ def execute(plan: Plan, runner=run_cmd, fs_ops: Optional[FsOps] = None, echo=Non
         if echo:
             echo(text)
 
+    def report_rest(index: int) -> None:
+        remaining = list(range(index + 1, total + 1))
+        if remaining:
+            say("not run: " + ", ".join(str(n) for n in remaining))
+        if result.done:
+            say("completed: " + ", ".join(str(n + 1) for n in result.done))
+
     for index, step in enumerate(plan.steps):
+        if index and stop and stop():
+            result.ok = False
+            result.stopped = True
+            say("stopped before step %d" % (index + 1))
+            report_rest(index)
+            break
         say("[%d/%d] %s" % (index + 1, total, step.description))
+        output: List[str] = []
         try:
-            error = _run_step(step, plan, runner, fs_ops)
+            error = _run_step(step, plan, runner, fs_ops, output)
         except KeyboardInterrupt:
             error = "interrupted"
         if error:
             result.ok = False
             result.failed = index
             say("step %d (%s) failed: %s" % (index + 1, step.description, error))
-            remaining = list(range(index + 2, total + 1))
-            if remaining:
-                say("not run: " + ", ".join(str(n) for n in remaining))
-            if result.done:
-                say("completed: " + ", ".join(str(n + 1) for n in result.done))
+            report_rest(index + 1)
             break
+        if show_output:
+            for line in _output_lines(output):
+                say(line)
         result.done.append(index)
     result.output = "\n".join(lines)
     return result

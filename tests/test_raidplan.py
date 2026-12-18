@@ -190,3 +190,11 @@ def test_scrub():
 
 def test_scrub_cron_line():
     assert scrub_cron_line("md0") == "0 3 1 * * root echo check > /sys/block/md0/md/sync_action"
+
+
+def test_md_members():
+    from srvctl.raidplan import md_members
+
+    arrays = [RaidArray(name="md0", members=["sdb"], failed=["sdc"], spares=["sdd"]),
+              RaidArray(name="md1", members=["sde"])]
+    assert md_members(arrays) == {"sdb": "md0", "sdc": "md0", "sdd": "md0", "sde": "md1"}

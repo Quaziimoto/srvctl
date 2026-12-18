@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .collectors.blockdev import Eligibility
 from .model import RaidArray
@@ -43,6 +43,15 @@ class Plan:
     confirm_tokens: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     device: str = ""
+
+
+def md_members(arrays: List[RaidArray]) -> Dict[str, str]:
+    """Map every member, failed and spare device to the name of its array."""
+    members = {}
+    for a in arrays:
+        for dev in a.members + a.failed + a.spares:
+            members[dev] = a.name
+    return members
 
 
 def suggest_level(n: int) -> str:

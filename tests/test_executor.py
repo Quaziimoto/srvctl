@@ -197,3 +197,45 @@ def test_require_root(monkeypatch):
     assert "needs root" in str(err.value)
     monkeypatch.setattr(os, "geteuid", lambda: 0)
     require_root()
+
+
+def test_stop_between_steps(tmp_path):
+    runner = FakeRunner()
+    lines = []
+    result = execute(three_step_plan(tmp_path), runner=runner, echo=lines.append,
+                     stop=lambda: len(runner.calls) >= 1)
+    assert result.ok is False
+    assert result.stopped is True
+    assert result.done == [0]
+    assert len(runner.calls) == 1
+    assert "stopped before step 2" in result.output
+    assert "not run: 2, 3" in result.output
+
+
+def test_show_output_echoes_stdout():
+    plan = Plan(title="t", steps=[Step("one", argv=["mdadm", "--detail"])])
+    runner = FakeRunner({"mdadm": (0, "line1\nline2\n", "")})
+    shown, hidden = [], []
+    execute(plan, runner=runner, echo=shown.append, show_output=True)
+    execute(plan, runner=runner, echo=hidden.append)
+    assert "    line1" in shown and "    line2" in shown
+    assert "    line1" not in hidden and "    line2" not in hidden
+
+
+def test_show_output_caps_lines():
+    plan = Plan(title="t", steps=[Step("one", argv=["mkfs.ext4"])])
+    out = "\n".join("l%d" % i for i in range(50)) + "\n"
+    lines = []
+    execute(plan, runner=FakeRunner({"mkfs.ext4": (0, out, "")}), echo=lines.append, show_output=True)
+    output = [line for line in lines if line.startswith("    ")]
+    assert len(output) <= 20
+    assert output[-1] == "    \u2026 31 more lines"
+
+
+def test_tokens_match():
+    from srvctl.executor import tokens_match
+
+    plan = Plan(title="t", confirm_tokens=["sdb", "sdc"])
+    assert tokens_match("/dev/sdb, sdc", plan) is True
+    assert tokens_match("sdb", plan) is False
+    assert tokens_match("sdb sdc sdd", plan) is False
