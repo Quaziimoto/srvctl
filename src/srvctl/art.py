@@ -10,82 +10,7 @@ from typing import List, Optional, Sequence, Tuple
 
 ArtLines = Tuple[str, ...]
 
-MODEL_ART = {
-    "llama": (
-        "  /\\ /\\",
-        " ( o.o )",
-        "  \\ = /",
-        "   | |____",
-        "   |      \\",
-        "   ||  ||",
-    ),
-    "qwen": (
-        "   ______",
-        "  / ____ \\",
-        " / /    \\ \\",
-        " \\ \\  /\\/ /",
-        "  \\ \\_\\ \\/",
-        "   \\____/\\",
-    ),
-    "gemma": (
-        "  ________",
-        " /_/\\  /\\_\\",
-        " \\ \\ \\/ / /",
-        "  \\ \\  / /",
-        "   \\ \\/ /",
-        "    \\  /",
-        "     \\/",
-    ),
-    "mistral": (
-        " ~~~~~~~~~~",
-        "   ~~~~~~~~",
-        " ~~~~~~~~",
-        "    ~~~~~~",
-        "  ~~~~",
-        "     ~~",
-    ),
-    "deepseek": (
-        "        ' .",
-        "   .-\"\"-.(",
-        "  / o    \\__/|",
-        " (  ~~    __ <",
-        "  `-.__.-'  \\|",
-    ),
-    "phi": (
-        "    __|__",
-        "   /  |  \\",
-        "  |   |   |",
-        "   \\__|__/",
-        "      |",
-    ),
-    "robot": (
-        "    \\  /",
-        "   .-[]-.",
-        "  | o  o |",
-        "  |  ==  |",
-        "  '-.__.-'",
-        "   /|  |\\",
-    ),
-    "sleep": (
-        "         z",
-        "    \\  /  z",
-        "   .-[]-.",
-        "  | -  - |",
-        "  |  __  |",
-        "  '-.__.-'",
-    ),
-}
-
 PANEL_ART = {
-    "vm": (
-        " .----------.",
-        " |[o] ::::  |",
-        " |----------|",
-        " |[o] ::::  |",
-        " |----------|",
-        " |[o] ::::  |",
-        " '----------'",
-    ),
     "chip": (
         "   | | | |",
         " .-+-+-+-+-.",
@@ -102,15 +27,6 @@ PANEL_ART = {
         " |         |",
         " |       o |",
         "  '-------'",
-    ),
-    "lock": (
-        "   .--.",
-        "  / .. \\",
-        "  ||  ||",
-        " _||__||_",
-        " |  ()  |",
-        " |  ||  |",
-        " '------'",
     ),
     "gear": (
         "   _  _  _",
@@ -137,33 +53,6 @@ _FAMILIES = (
     ("llava", "llama"),
     ("codellama", "llama"),
 )
-
-
-def model_family(*hints: str) -> str:
-    """Map a model name / family string to an art key ("robot" if unknown).
-
-    The model *name* is checked before the reported family, because e.g.
-    ``deepseek-r1:8b`` reports family ``qwen2``/``llama``.
-    """
-    for hint in hints:
-        lowered = (hint or "").lower()
-        if not lowered:
-            continue
-        for needle, key in _FAMILIES:
-            if needle in lowered:
-                return key
-    return "robot"
-
-
-def with_caption(art: Sequence[str], captions: Sequence[str], width: int = 16) -> List[str]:
-    """Return art lines followed by centred caption lines."""
-    art_w = max([len(line) for line in art] + [0])
-    box = max(art_w, min(width, max([len(c) for c in captions] + [0])))
-    lines = [line.ljust(box) for line in art]
-    for caption in captions:
-        if caption:
-            lines.append(caption[:box].center(box).rstrip().ljust(box))
-    return lines
 
 
 _BLOCKS = " \u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588"

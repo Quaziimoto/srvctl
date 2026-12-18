@@ -1,6 +1,6 @@
 import unittest
 
-from srvctl.art import MODEL_ART, graph, model_family, with_caption
+from srvctl.art import PANEL_ART, graph
 from srvctl.collectors.raid import parse_mdstat
 from srvctl.tui import compute_layout
 
@@ -13,26 +13,12 @@ unused devices: <none>
 
 
 class ArtTests(unittest.TestCase):
-    def test_model_family(self):
-        self.assertEqual(model_family("hf.co/x/Qwen4-35B-A3B-GGUF:Q4_K_M"), "qwen")
-        self.assertEqual(model_family("deepseek-r1:8b", "llama"), "deepseek")
-        self.assertEqual(model_family("llama3.2:3b"), "llama")
-        self.assertEqual(model_family("gemma3:4b"), "gemma")
-        self.assertEqual(model_family("mixtral:8x7b"), "mistral")
-        self.assertEqual(model_family("inkling-2-mini", ""), "robot")
-        self.assertEqual(model_family("custom", "qwen3moe"), "qwen")
-
     def test_art_is_ascii_and_small(self):
-        for key, art in MODEL_ART.items():
+        for key, art in PANEL_ART.items():
             for line in art:
                 line.encode("ascii")
                 self.assertLessEqual(len(line), 16, key)
             self.assertLessEqual(len(art), 7, key)
-
-    def test_caption_is_padded(self):
-        lines = with_caption(MODEL_ART["llama"], ["llama3.2", "3B Q4_K_M"])
-        self.assertEqual(len(lines), len(MODEL_ART["llama"]) + 2)
-        self.assertEqual(len({len(line) for line in lines}), 1)
 
     def test_graph_shape(self):
         rows = graph([0, 50, 100], 10, 4)

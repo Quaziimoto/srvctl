@@ -11,6 +11,7 @@ from typing import List, Optional, Tuple
 from .art import PANEL_ART, graph
 from .checks import evaluate, overall
 from .config import AppConfig
+from .history import HISTORY_PATH, load_samples
 from .model import Alert, Snapshot
 from .snapshot import SlowWorker, Snapshotter
 from .util import (
@@ -60,10 +61,10 @@ ICONS = {
 # A compact two-line block-font wordmark.  Only drawn on wide terminals with a
 # Unicode locale; everything else falls back to the original one-line header.
 LOGO = (
-    "\u2588\u2580\u2580 \u2588\u2580\u2584 \u2588\u2591\u2588 \u2588\u2580\u2584\u2580\u2588 \u2588\u2580\u2588 \u2588\u2584\u2591\u2588",
-    "\u2584\u2588\u2588 \u2588\u2580\u2584 \u2580\u2584\u2580 \u2588\u2591\u2580\u2591\u2588 \u2588\u2584\u2588 \u2588\u2591\u2580\u2588",
+    "\u2588\u2580\u2580 \u2588\u2580\u2584 \u2588\u2591\u2588 \u2588\u2580\u2580 \u2580\u2588\u2580 \u2588\u2591\u2591",
+    "\u2584\u2588\u2588 \u2588\u2580\u2584 \u2580\u2584\u2580 \u2588\u2584\u2584 \u2591\u2588\u2591 \u2588\u2584\u2584",
 )
-LOGO_WIDTH = 27
+LOGO_WIDTH = 23
 
 SORTS = ["cpu", "mem", "time", "pid"]
 
@@ -228,6 +229,12 @@ class Dashboard:
         self.history = {
             key: deque(maxlen=400) for key in ("cpu", "mem", "net", "temp", "io")
         }
+        # Usage history written by `srvctl check` / `status`, for full-by and SMART trends.
+        self.samples: List[dict] = load_samples(HISTORY_PATH)
+
+    def _alerts(self) -> List[Alert]:
+        assert self.snapshot is not None
+        return evaluate(self.snapshot, self.cfg, self.samples)
 
     # ---------------------------------------------------------------- setup
     def run(self) -> None:
@@ -251,8 +258,11 @@ class Dashboard:
             while True:
                 now = time.monotonic()
                 if not self.paused and now - self._last_collect >= self.refresh:
+                    previous = self.snapshot.slow if self.snapshot else None
                     self.snapshot = self.snapshotter.fast()
                     self.snapshot.slow = self.worker.get()
+                    if self.snapshot.slow is not previous:
+                        self.samples = load_samples(HISTORY_PATH)
                     self._record(self.snapshot)
                     self._last_collect = now
                     self._dirty = True
@@ -500,7 +510,7 @@ class Dashboard:
                 pass
             return
 
-        alerts = evaluate(self.snapshot, self.cfg)
+        alerts = self._alerts()
         self.header_h = self._header_height(width, height)
         self._draw_header(width, alerts)
         placements = compute_layout(width, height, self.maximized, self.header_h)
