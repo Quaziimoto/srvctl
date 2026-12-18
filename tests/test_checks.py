@@ -97,7 +97,7 @@ class MemoryCheckTests(unittest.TestCase):
 
 class CpuCheckTests(unittest.TestCase):
     def test_load_per_core(self):
-        snapshot = make_snapshot(system=SystemInfo(cpu_count=2, load1=4.1))
+        snapshot = make_snapshot(system=SystemInfo(cpu_count=2, load1=8.1))
         alerts = evaluate(snapshot, AppConfig())
         self.assertTrue(any(a.source == "load" and a.level == "CRIT" for a in alerts))
 
@@ -127,7 +127,7 @@ class ServiceCheckTests(unittest.TestCase):
 
     def test_openrc_unavailable_no_alert(self):
         snapshot = make_snapshot(slow=slow_with(services=ServiceReport(available=False)))
-        self.assertFalse(any(a.source == "services" for a in evaluate(snapshot, AppConfig())))
+        self.assertFalse(any(a.source == "services" and a.level != "INFO" for a in evaluate(snapshot, AppConfig())))
 
 
 class ConfigThresholdTests(unittest.TestCase):

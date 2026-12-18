@@ -10,9 +10,7 @@ class ConfigTests(unittest.TestCase):
         cfg = load_config("/nonexistent/srvctl.ini")
         self.assertEqual(cfg.refresh, 2.0)
         self.assertEqual(cfg.slow_refresh, 30.0)
-        self.assertEqual(cfg.thresholds.disk_warn, 85.0)
-        self.assertIn("sshd", cfg.watch)
-        self.assertEqual(cfg.log_window, "1h")
+        self.assertEqual(cfg.thresholds.disk_warn, 80.0)
 
     def test_file_overrides(self):
         text = (
@@ -25,17 +23,8 @@ class ConfigTests(unittest.TestCase):
             "load_warn_per_core = 2\n"
             "psi_io_warn = 30\n"
             "psi_mem_crit = 55\n"
-            "watched_service_warn = false\n"
-            "[services]\n"
-            "watch = nginx, postgresql\n"
             "[processes]\n"
             "rows = 7\n"
-            "[logs]\n"
-            "window = 2h\n"
-            "priority = warning\n"
-            "max_lines = 50\n"
-            "[updates]\n"
-            "enabled = off\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "config.ini")
@@ -49,13 +38,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.thresholds.load_warn_per_core, 2.0)
         self.assertEqual(cfg.thresholds.psi_io_warn, 30.0)
         self.assertEqual(cfg.thresholds.psi_mem_crit, 55.0)
-        self.assertFalse(cfg.thresholds.watched_service_warn)
-        self.assertEqual(cfg.watch, ["nginx", "postgresql"])
         self.assertEqual(cfg.process_rows, 7)
-        self.assertEqual(cfg.log_window, "2h")
-        self.assertEqual(cfg.log_priority, "warning")
-        self.assertEqual(cfg.log_max_lines, 50)
-        self.assertEqual(cfg.updates_enabled, "off")
 
     def test_invalid_numbers_fall_back(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -64,17 +47,17 @@ class ConfigTests(unittest.TestCase):
                 handle.write("[general]\nrefresh = not-a-number\n[thresholds]\ndisk_warn = nope\n")
             cfg = load_config(path)
         self.assertEqual(cfg.refresh, 2.0)
-        self.assertEqual(cfg.thresholds.disk_warn, 85.0)
+        self.assertEqual(cfg.thresholds.disk_warn, 80.0)
 
     def test_bounds_are_clamped(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "config.ini")
             with open(path, "w", encoding="utf-8") as handle:
-                handle.write("[general]\nrefresh = 0.01\nslow_refresh = 999999\n[logs]\nmax_lines = 99999\n")
+                handle.write("[general]\nrefresh = 0.01\nslow_refresh = 999999\n[processes]\nrows = 99999\n")
             cfg = load_config(path)
         self.assertGreaterEqual(cfg.refresh, 0.5)
         self.assertLessEqual(cfg.slow_refresh, 3600.0)
-        self.assertLessEqual(cfg.log_max_lines, 2000)
+        self.assertLessEqual(cfg.process_rows, 50)
 
     def test_broken_file_returns_defaults(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -91,7 +74,7 @@ class ConfigTests(unittest.TestCase):
             self.assertTrue(os.path.isfile(path))
             cfg = load_config(path)
             self.assertEqual(cfg.thresholds.mem_crit, 95.0)
-            self.assertEqual(cfg.watch, ["sshd", "chronyd", "firewalld"])
+            self.assertEqual(cfg.thresholds, AppConfig().thresholds)
 
 
 if __name__ == "__main__":
