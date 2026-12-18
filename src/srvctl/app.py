@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import curses
+import re
 from typing import List, Optional
 
 from . import actions
@@ -53,6 +54,9 @@ TAB_HELP = {
     "gentoo": ["j/k Up/Dn scroll"],
     "errors": ["j/k Up/Dn scroll"],
 }
+CANT_QUIT = "can't quit while steps run"
+# Lines the executor itself writes when a step fails (command output is indented, so it never matches).
+FAILURE_LINE = re.compile(r"^(step \d+ \(.*\) failed: |error: )")
 FORM_HELP = "Tab next field \u00b7 Up/Dn change \u00b7 Space tick \u00b7 Enter show plan \u00b7 Esc cancel"
 
 
@@ -118,9 +122,11 @@ def flow_lines(flow: ActionFlow, confirm_text: str, tick: int = 0) -> List[Line]
         out.extend((line, "") for line in flow.lines)
         note = "stopping after the current step\u2026" if flow.stop_requested else "Ctrl-C stops after the current step"
         out.append(("%s running \u2014 %s" % (SPINNER[tick % len(SPINNER)], note), "warn"))
+        if flow.message:
+            out.append((flow.message, "dim"))
         return out
     if flow.state == "result":
-        out.extend((line, "crit" if "failed" in line else "") for line in flow.lines)
+        out.extend((line, "crit" if FAILURE_LINE.match(line) else "") for line in flow.lines)
         ok = flow.result is not None and flow.result.ok
         out.append(("", ""))
         out.append(("Done." if ok else "Not completed \u2014 see above.", "ok" if ok else "crit"))
@@ -265,12 +271,19 @@ class App(Dashboard):
         if flow.state == "running":
             if key == CTRL_C:
                 flow.request_stop()
+            elif key == ord("q"):
+                flow.message = CANT_QUIT
+            return
+        if flow.state == "result":
+            # Only Enter/Esc close it: a leftover Ctrl-C from stopping must not hide the outcome.
+            if key in ENTER_KEYS or key == ESC:
+                self._close_flow()
             return
         if key in (ESC, CTRL_C):
             if flow.cancel():
                 self._close_flow()
             return
-        if flow.state in ("message", "result"):
+        if flow.state == "message":
             if key in ENTER_KEYS:
                 self._close_flow()
             return

@@ -198,3 +198,32 @@ def test_fit_lines_pins_warnings_and_prompt():
     assert [t for t, _ in running] == [t for t, _ in lines[-20:]]
     short = lines[:5]
     assert fit_lines(short, 20, "plan") == short
+
+
+def test_ctrl_c_does_not_close_result(app):
+    keys(app, "4", "r")
+    app.flow.state = "result"
+    keys(app, CTRL_C)
+    assert app.flow is not None
+    keys(app, ESC)
+    assert app.flow is None
+
+
+def test_q_while_running_says_why(app):
+    keys(app, "4", "r")
+    app.flow.state = "running"
+    keys(app, "q")
+    texts = [t for t, _ in flow_lines(app.flow, "")]
+    assert "can't quit while steps run" in texts
+
+
+def test_only_executor_failure_lines_are_red(app):
+    keys(app, "4", "r")
+    flow = app.flow
+    flow.state = "result"
+    flow.lines = ["[1/2] make filesystem", "    0 inodes failed to allocate (none)", "step 2 (mount it) failed: exit 32: busy",
+                  "error: something broke"]
+    tags = dict(flow_lines(flow, ""))
+    assert tags["    0 inodes failed to allocate (none)"] == ""
+    assert tags["step 2 (mount it) failed: exit 32: busy"] == "crit"
+    assert tags["error: something broke"] == "crit"
