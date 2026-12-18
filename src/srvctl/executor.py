@@ -12,6 +12,19 @@ from .raidplan import Plan, Step
 from .util import run_cmd
 
 STEP_TIMEOUT = 6 * 3600.0  # mkfs on a large array can take a while
+# Searched as well as PATH: a non-root user's PATH (e.g. for --dry-run) often lacks the sbin dirs.
+SBIN_DIRS = "/usr/local/sbin:/usr/sbin:/sbin"
+# Gentoo package that provides each command a plan may run.
+PACKAGES = {
+    "mdadm": "sys-fs/mdadm",
+    "mkfs.ext4": "sys-fs/e2fsprogs",
+    "mkfs.xfs": "sys-fs/xfsprogs",
+    "blkid": "sys-apps/util-linux",
+    "mount": "sys-apps/util-linux",
+    "mkdir": "sys-apps/coreutils",
+    "rc-update": "sys-apps/openrc",
+    "rc-service": "sys-apps/openrc",
+}
 OUTPUT_LINES = 20  # most lines of a step's stdout shown with show_output
 
 
@@ -76,6 +89,37 @@ def render_plan(plan: Plan) -> str:
         out.append("")
         out.extend("  ! " + w for w in plan.warnings)
     return "\n".join(out)
+
+
+def find_tool(cmd: str) -> bool:
+    return bool(shutil.which(cmd) or shutil.which(cmd, path=SBIN_DIRS))
+
+
+def missing_tools(plan: Plan) -> List[str]:
+    """Commands the plan runs that are not installed, in plan order. Includes the lookups
+    the executor makes for {UUID} (blkid) and {ARRAY} (mdadm)."""
+    needed: List[str] = []
+    for step in plan.steps:
+        if step.argv:
+            needed.append(step.argv[0])
+        if step.edit and "{UUID}" in step.edit[1]:
+            needed.append("blkid")
+        if step.edit and "{ARRAY}" in step.edit[1]:
+            needed.append("mdadm")
+    missing: List[str] = []
+    for cmd in needed:
+        if cmd not in missing and not find_tool(cmd):
+            missing.append(cmd)
+    return missing
+
+
+def missing_tools_message(missing: List[str]) -> str:
+    names = ", ".join(missing)
+    packages = sorted({PACKAGES[cmd] for cmd in missing if cmd in PACKAGES})
+    text = "not installed: %s; nothing was changed" % names
+    if packages:
+        text += " (install with: emerge --ask %s)" % " ".join(packages)
+    return text
 
 
 def _tokens(text: str) -> Set[str]:
@@ -156,6 +200,14 @@ def execute(plan: Plan, runner=run_cmd, fs_ops: Optional[FsOps] = None, echo=Non
     result = ExecResult(ok=True)
     lines: List[str] = []
     total = len(plan.steps)
+    missing = missing_tools(plan)
+    if missing:
+        # Refuse before step 1: a half-run plan (array made, no filesystem) is worse than none.
+        result.ok = False
+        result.output = missing_tools_message(missing)
+        if echo:
+            echo(result.output)
+        return result
 
     def say(text: str) -> None:
         lines.append(text)

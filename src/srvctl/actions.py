@@ -7,7 +7,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 from .collectors.blockdev import Eligibility
 from .collectors.kernel import load_kconfig, missing_options
-from .executor import ExecResult, execute, render_plan, tokens_match
+from .executor import ExecResult, execute, missing_tools, missing_tools_message, render_plan, tokens_match
 from .forms import Checklist, Choice, Form, TextField
 from .model import RaidArray
 from .raidplan import (
@@ -185,6 +185,11 @@ class ActionFlow:
             self.plan = self._make_plan()
         except PlanError as exc:
             self._show(str(exc))
+            return
+        missing = missing_tools(self.plan)
+        if missing:
+            self.plan = None
+            self._show(missing_tools_message(missing))
             return
         self.plan_text = render_plan(self.plan)
         self.state = "plan"

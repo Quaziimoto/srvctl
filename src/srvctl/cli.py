@@ -14,7 +14,7 @@ from .checks import evaluate, exit_code, overall
 from .collectors.blockdev import Eligibility, list_disks, normalize_device
 from .collectors.kernel import load_kconfig, missing_options
 from .config import AppConfig, load_config, write_default_config
-from .executor import confirm, execute, render_plan, require_root
+from .executor import confirm, execute, missing_tools, missing_tools_message, render_plan, require_root
 from .history import HISTORY_PATH, append_sample, load_samples, sample_from_snapshot
 from .raidplan import (
     FILESYSTEMS,
@@ -275,6 +275,10 @@ def _run_raid(args, cfg) -> int:
     if plan is None:
         return 3
     _emit(render_plan(plan))
+    missing = missing_tools(plan)
+    if missing:
+        _emit("\nsrvctl: " + missing_tools_message(missing))
+        return 2
     if args.dry_run:
         _emit("\n(dry run: nothing was changed)")
         return 0
