@@ -163,6 +163,6 @@ def execute(plan: Plan, runner=run_cmd, fs_ops: Optional[FsOps] = None, echo=Non
     return result
 
 
-def require_root() -> None:
-    if os.geteuid() != 0:
+def require_root(check=None) -> None:
+    if not (check() if check else os.geteuid() == 0):
         raise SystemExit("this command needs root (try: sudo srvctl ...)")

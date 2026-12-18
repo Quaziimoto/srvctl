@@ -73,3 +73,16 @@ def smart_growing(samples: List[dict], dev: str, attr: str) -> bool:
     values = [s["smart"][dev][attr] for s in samples
               if dev in s.get("smart", {}) and s["smart"][dev].get(attr) is not None]
     return len(values) >= 2 and values[-1] > values[0]
+
+
+def sample_from_snapshot(snapshot) -> dict:
+    sample = {
+        "fs": {m.mount: m.used for m in snapshot.mounts},
+        "fs_total": {m.mount: m.total for m in snapshot.mounts},
+    }
+    if snapshot.slow is not None:
+        sample["smart"] = {
+            r.device: {"reallocated": r.reallocated, "pending": r.pending, "uncorrectable": r.uncorrectable}
+            for r in snapshot.slow.smart if r.available
+        }
+    return sample

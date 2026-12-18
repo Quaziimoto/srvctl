@@ -81,6 +81,101 @@ def _alert_lines(alerts: List[Alert]) -> List[str]:
     return ["[%s] %s: %s" % (alert.level, alert.source, alert.message) for alert in alerts]
 
 
+def raid_lines(arrays) -> List[str]:
+    if not arrays:
+        return ["RAID     no md arrays (create one: srvctl raid create)"]
+    lines = []
+    for a in arrays:
+        flag = " DEGRADED" if a.degraded else (" INACTIVE" if a.state == "inactive" else "")
+        size = (" " + human_bytes(a.size) + "B") if a.size else ""
+        parts = ["%s %s %s [%s]%s%s" % (a.name, a.level or "?", a.state, a.bitmap or "-", flag, size)]
+        if a.members:
+            parts.append("members " + " ".join(a.members))
+        if a.failed:
+            parts.append("failed " + " ".join(a.failed))
+        if a.spares:
+            parts.append("spare " + " ".join(a.spares))
+        lines.append("RAID     " + "  ".join(parts))
+        if a.progress is not None:
+            eta = (" eta " + a.eta) if a.eta else ""
+            lines.append("         %s %.1f%%%s" % (a.sync_action, a.progress, eta))
+        if a.mismatch_cnt:
+            lines.append("         last scrub: %d mismatched sectors" % a.mismatch_cnt)
+    return lines
+
+
+def disk_health_lines(smart) -> List[str]:
+    if not smart:
+        return []
+    missing = [r for r in smart if not r.available]
+    cells = []
+    for r in smart:
+        if not r.available:
+            continue
+        health = {True: "PASSED", False: "FAILED", None: "?"}[r.passed]
+        cell = "%s %s" % (r.device, health)
+        if r.temp_c is not None:
+            cell += " %d°C" % r.temp_c
+        bad = [(n, getattr(r, n)) for n in ("reallocated", "pending", "uncorrectable") if getattr(r, n)]
+        if bad:
+            cell += " (" + ", ".join("%s %d" % item for item in bad) + ")"
+        cells.append(cell)
+    lines = []
+    if cells:
+        lines.append("Disks    " + "  ".join(cells))
+    if missing:
+        notes = sorted({r.note or "unavailable" for r in missing})
+        lines.append("Disks    SMART %s: %s" % ("; ".join(notes), " ".join(r.device for r in missing)))
+    return lines
+
+
+def errors_text(snapshot: Snapshot) -> str:
+    from .collectors.klog import group_by_device
+
+    slow = snapshot.slow
+    if slow is None:
+        return "error information unavailable"
+    groups = group_by_device(slow.klog.errors)
+    smart_errors = {r.device: r.error_log_count for r in slow.smart if r.available and r.error_log_count}
+    devices = sorted(set(groups) | set(smart_errors),
+                     key=lambda d: (-len(groups.get(d, [])), -smart_errors.get(d, 0), d))
+    lines = []
+    if not slow.klog.available:
+        lines.append("kernel log: %s" % (slow.klog.note or "unavailable"))
+    if not devices:
+        lines.append("No disk or I/O errors found (kernel log from %s)." % (slow.klog.source or "n/a"))
+        return "\n".join(lines)
+    for dev in devices:
+        count = len(groups.get(dev, []))
+        head = "%s (%d kernel error%s" % (dev, count, "" if count == 1 else "s")
+        if dev in smart_errors:
+            head += ", %d in SMART error log" % smart_errors[dev]
+        lines.append(head + ")")
+        for err in groups.get(dev, [])[-10:]:
+            lines.append("  %s  %s" % (err.when or "?", err.message))
+        if count > 10:
+            lines.append("  … %d earlier line(s)" % (count - 10))
+        lines.append("")
+    return "\n".join(lines).rstrip()
+
+
+def raid_list_text(arrays) -> str:
+    if not arrays:
+        return "No md arrays. Create one with: srvctl raid create"
+    rows = []
+    for a in arrays:
+        sync = a.sync_action if a.progress is None else "%s %.1f%%" % (a.sync_action, a.progress)
+        rows.append((a.name, a.level, a.state + (" degraded" if a.degraded else ""), a.bitmap or "-",
+                     (human_bytes(a.size) + "B") if a.size else "?", " ".join(a.members), sync))
+    return format_table(["ARRAY", "LEVEL", "STATE", "DISKS", "SIZE", "MEMBERS", "SYNC"], rows)
+
+
+def disks_table(eligibility) -> str:
+    rows = [(e.disk.name, "%.0f GB" % (e.disk.size / 1e9), e.disk.model or "?",
+             "usable" if e.ok else "no: " + e.reason) for e in eligibility]
+    return format_table(["DISK", "SIZE", "MODEL", "FOR RAID"], rows)
+
+
 def status_text(snapshot: Snapshot, cfg: AppConfig, alerts: List[Alert]) -> str:
     system = snapshot.system
     cpu = snapshot.cpu
@@ -150,14 +245,9 @@ def status_text(snapshot: Snapshot, cfg: AppConfig, alerts: List[Alert]) -> str:
             "Sensors  max %.0fC (%s)  avg %.0fC  %d reading(s)"
             % (hottest.celsius, hottest.label, sensors.avg_temp or 0.0, len(sensors.temps))
         )
-    if snapshot.raid:
-        lines.append(
-            "RAID     "
-            + "  ".join(
-                "%s %s %s %s" % (array.name, array.level, array.state, human_bytes(array.size) + "B")
-                for array in snapshot.raid[:4]
-            )
-        )
+    lines.extend(raid_lines(snapshot.raid))
+    if snapshot.slow is not None:
+        lines.extend(disk_health_lines(snapshot.slow.smart))
     if snapshot.slow is not None:
         lines.extend(_slow_status_lines(snapshot.slow))
     return "\n".join(lines)
