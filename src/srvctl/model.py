@@ -138,6 +138,7 @@ class RaidArray:
     bitmap: str = ""
     degraded: bool = False
     sync_action: str = "idle"
+    last_sync_action: str = ""  # sysfs last_sync_action: what produced mismatch_cnt
     progress: Optional[float] = None
     eta: str = ""
     mismatch_cnt: Optional[int] = None

@@ -110,6 +110,7 @@ def _read_sysfs(array: RaidArray, sys_root: str) -> None:
     action = safe_read(os.path.join(base, "sync_action")).strip()
     if action and array.progress is None:
         array.sync_action = action
+    array.last_sync_action = safe_read(os.path.join(base, "last_sync_action")).strip()
     mismatch = safe_read(os.path.join(base, "mismatch_cnt")).strip()
     if mismatch.isdigit():
         array.mismatch_cnt = int(mismatch)

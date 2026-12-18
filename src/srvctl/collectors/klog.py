@@ -10,7 +10,8 @@ from ..model import DiskError, KlogReport
 from ..util import have, run_cmd, safe_read
 
 _ERROR_RE = re.compile(
-    r"I/O error|md/raid|blk_update_request|Buffer I/O|ata\d+(?:\.\d+)?:.*(?:error|failed)"
+    r"I/O error|md/raid\d*:md\d+:.*(?:failure|error|not enough|cannot|failed)|kicking non-fresh"
+    r"|blk_update_request|Buffer I/O|ata\d+(?:\.\d+)?:.*(?:error|failed)"
     r"|\[(?:sd[a-z]+|nvme\d+n\d+)\].*(?:FAILED|error)|nvme\d+.*(?:timeout|error)",
     re.IGNORECASE,
 )

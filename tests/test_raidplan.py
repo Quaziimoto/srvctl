@@ -51,6 +51,7 @@ def test_create_raid1_steps():
         ["mkdir", "-p", "/srv/data"],
         ["mount", "/srv/data"],
         ["rc-update", "add", "mdraid", "boot"],
+        ["rc-service", "mdraid", "start"],
         ["rc-update", "add", "mdadm", "default"],
         ["rc-service", "mdadm", "start"],
     ]

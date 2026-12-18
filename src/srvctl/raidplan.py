@@ -131,6 +131,8 @@ def plan_create(level: str, disks: List[Eligibility], fs: Optional[str], mountpo
     plan.steps.append(Step("give the mdadm monitor somewhere to report (local root mail)",
                            edit=(MDADM_CONF, "MAILADDR root"), skip_if=r"^\s*(MAILADDR|PROGRAM)\s"))
     plan.steps.append(Step("assemble arrays at boot", argv=["rc-update", "add", "mdraid", "boot"]))
+    plan.steps.append(Step("mark array assembly started (the array is already up; otherwise it shows as stopped)",
+                           argv=["rc-service", "mdraid", "start"]))
     plan.steps.append(Step("start array monitoring at boot", argv=["rc-update", "add", "mdadm", "default"]))
     plan.steps.append(Step("start array monitoring now", argv=["rc-service", "mdadm", "start"]))
     return plan

@@ -100,7 +100,7 @@ With two 1 TB drives `srvctl` suggests **raid1** (a mirror, 1 TB usable); with t
 2. make an ext4 or XFS filesystem, create the mount point,
 3. add an `/etc/fstab` line by UUID with `nofail` (boot carries on if the array is missing), mount it,
 4. record the array in `/etc/mdadm.conf` (plus `MAILADDR root` so the monitor can start),
-5. `rc-update add mdraid boot` and `rc-update add mdadm default`, and start monitoring.
+5. `rc-update add mdraid boot` and `rc-update add mdadm default`, start both services.
 
 Watch the initial sync with `srvctl status` or `srvctl watch`.
 

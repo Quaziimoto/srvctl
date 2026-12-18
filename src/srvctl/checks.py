@@ -88,7 +88,11 @@ def _check_memory(snapshot: Snapshot, th: Thresholds) -> List[Alert]:
             alerts.append(Alert(level, "psi", "memory pressure some/60s %.1f%%" % mem.psi))
     if mem.psi_io is not None:
         level = level_for(mem.psi_io, th.psi_io_warn, th.psi_io_crit)
-        if level:
+        busy = ["%s %s" % (a.name, a.sync_action) for a in snapshot.raid if a.sync_action in _ARRAY_BUSY]
+        if level and busy:
+            alerts.append(Alert("INFO", "psi", "I/O pressure some/60s %.1f%% (expected while %s runs)"
+                                % (mem.psi_io, ", ".join(busy))))
+        elif level:
             alerts.append(Alert(level, "psi", "I/O pressure some/60s %.1f%%" % mem.psi_io))
     return alerts
 
@@ -136,6 +140,12 @@ def _check_services(snapshot: Snapshot, th: Thresholds) -> List[Alert]:
             for e in slow.services.bad]
 
 
+# Rebuild-type syncs: they write parity/mirrors rather than compare, so mismatch_cnt is noise.
+_REBUILDS = ("resync", "recover", "reshape")
+# Anything that keeps every member disk busy.
+_ARRAY_BUSY = _REBUILDS + ("check", "repair")
+
+
 def _check_raid(snapshot: Snapshot, th: Thresholds) -> List[Alert]:
     alerts: List[Alert] = []
     for a in snapshot.raid:
@@ -147,7 +157,7 @@ def _check_raid(snapshot: Snapshot, th: Thresholds) -> List[Alert]:
         if a.sync_action in ("resync", "recover", "reshape") and a.progress is not None:
             eta = (" eta " + a.eta) if a.eta else ""
             alerts.append(Alert("WARN", "raid", "%s %s %.1f%%%s" % (a.name, a.sync_action, a.progress, eta)))
-        if a.mismatch_cnt:
+        if a.mismatch_cnt and a.sync_action not in _REBUILDS and a.last_sync_action not in _REBUILDS:
             alerts.append(Alert("WARN", "raid", "%s scrub found %d mismatched sectors" % (a.name, a.mismatch_cnt)))
     return alerts
 
