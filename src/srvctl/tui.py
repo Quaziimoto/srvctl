@@ -67,6 +67,7 @@ LOGO = (
 LOGO_WIDTH = 23
 
 SORTS = ["cpu", "mem", "time", "pid"]
+CTRL_C = 3  # Ctrl-C arrives as KeyboardInterrupt; the loop turns it into this key
 
 # Minimum text width a panel needs before we put art beside its content.
 ART_MIN_TEXT = {
@@ -266,17 +267,24 @@ class Dashboard:
                     self._record(self.snapshot)
                     self._last_collect = now
                     self._dirty = True
+                self._tick()
                 if self._dirty:
                     self._draw()
                     self._dirty = False
                 stdscr.timeout(150)
-                key = stdscr.getch()
+                try:
+                    key = stdscr.getch()
+                except KeyboardInterrupt:
+                    key = CTRL_C
                 if key == -1:
                     continue
                 if not self._handle_key(key):
                     break
         finally:
             self.worker.stop()
+
+    def _tick(self) -> None:
+        """Called once per loop before drawing; subclasses use it to mark the screen dirty."""
 
     def _record(self, snap: Snapshot) -> None:
         hist = self.history
@@ -348,7 +356,7 @@ class Dashboard:
 
     # ------------------------------------------------------------------ keys
     def _handle_key(self, key: int) -> bool:
-        if key in (ord("q"), 27):
+        if key in (ord("q"), 27, CTRL_C):
             return False
         if key == ord("p"):
             self.paused = not self.paused
@@ -476,9 +484,13 @@ class Dashboard:
             "Slow checks (OpenRC, kernel log, portage, SMART)",
             "refresh every %ds in the background." % int(self.cfg.slow_refresh),
         ]
+        self._show_box(lines)
+
+    def _show_box(self, lines: List[str], box_width: int = 62) -> None:
+        """Draw lines in a centred box and wait for a key."""
         height, width = self.stdscr.getmaxyx()
         box_h = min(height - 2, len(lines) + 4)
-        box_w = min(width - 2, 62)
+        box_w = min(width - 2, box_width)
         top = max(0, (height - box_h) // 2)
         left = max(0, (width - box_w) // 2)
         try:

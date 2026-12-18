@@ -207,3 +207,22 @@ def test_scrub_schedule_prints_cron(env, capsys):
 def test_raid_unknown_array(env, capsys):
     assert main(["raid", "scrub", "md9", "--dry-run"]) == 2
     assert "no array md9" in capsys.readouterr().out
+
+
+def test_no_command_non_tty_runs_status(env, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "interactive_tty", lambda: False)
+    assert main([]) == 0
+    assert "gentoo" in capsys.readouterr().out
+
+
+def test_no_command_tty_opens_app(env, monkeypatch):
+    import srvctl.app as app_mod
+
+    calls = []
+    monkeypatch.setattr(cli, "interactive_tty", lambda: True)
+    monkeypatch.setattr(app_mod, "run_app", lambda cfg, refresh=None, color=True, tab="overview": calls.append(tab))
+    assert main([]) == 0
+    assert calls == ["overview"]
+    assert main(["watch"]) == 0
+    assert main(["app"]) == 0
+    assert calls == ["overview"] * 3

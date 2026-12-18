@@ -68,6 +68,10 @@ def stdin_is_tty() -> bool:
     return sys.stdin.isatty()
 
 
+def interactive_tty() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
 def collect_snapshot(cfg: AppConfig, slow: bool):
     snapshotter = Snapshotter(cfg)
     if slow:
@@ -96,12 +100,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version="srvctl " + __version__)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
 
-    sub.add_parser("status", parents=[common], help="one-screen health summary (default)")
+    app = sub.add_parser("app", parents=[common], help="the full-screen app (default on a terminal)")
+    app.add_argument("--refresh", type=float, metavar="SECONDS", help="fast refresh interval")
+    app.add_argument("--no-color", action="store_true", help="disable colours")
+    sub.add_parser("status", parents=[common], help="one-screen health summary (default when not on a terminal)")
     check = sub.add_parser("check", parents=[common], help="run all checks; exit 0 ok, 1 warning, 2 critical")
     check.add_argument("-q", "--quiet", action="store_true", help="print nothing when everything is OK")
     sub.add_parser("errors", parents=[common], help="disk and I/O errors grouped by device")
 
-    watch = sub.add_parser("watch", parents=[common], help="live full-screen dashboard")
+    watch = sub.add_parser("watch", parents=[common], help="the full-screen app, opened on the Overview tab")
     watch.add_argument("--refresh", type=float, metavar="SECONDS", help="fast refresh interval")
     watch.add_argument("--no-color", action="store_true", help="disable colours")
 
@@ -298,7 +305,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     except (AttributeError, ValueError):
         pass
     args = build_parser().parse_args(argv)
-    command = args.command or DEFAULT_COMMAND
+    command = args.command or ("app" if interactive_tty() else DEFAULT_COMMAND)
 
     if command == "init-config":
         default = "/etc/srvctl.conf" if is_root() else "~/.config/srvctl/config.ini"
@@ -317,14 +324,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     cfg = load_config(getattr(args, "config", None))
     fmt = getattr(args, "format", "table")
 
-    if command == "watch":
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            sys.stderr.write("srvctl: the dashboard needs an interactive terminal; use 'srvctl status'\n")
+    if command in ("app", "watch"):
+        if not interactive_tty():
+            sys.stderr.write("srvctl: the app needs an interactive terminal; use 'srvctl status'\n")
             return 3
-        from .tui import run_dashboard
+        from . import app as app_module
 
         try:
-            run_dashboard(cfg, refresh=getattr(args, "refresh", None), color=not getattr(args, "no_color", False))
+            app_module.run_app(cfg, refresh=getattr(args, "refresh", None),
+                               color=not getattr(args, "no_color", False), tab="overview")
         except KeyboardInterrupt:
             return 130
         return 0
