@@ -131,3 +131,70 @@ def test_flow_lines_per_state(app):
     app.flow.state = "message"
     app.flow.message = "hello"
     assert ("hello", "") in flow_lines(app.flow, "") or any("hello" in t for t, _ in flow_lines(app.flow, ""))
+
+
+def test_main_uses_raw_mode(monkeypatch):
+    """Ctrl-C must arrive as a key, not as SIGINT to the running mkfs/mdadm child."""
+    import srvctl.tui as tui
+
+    calls = []
+
+    class FakeScreen:
+        def keypad(self, flag):
+            pass
+
+        def timeout(self, ms):
+            pass
+
+        def getch(self):
+            return ord("q")
+
+    class FakeWorker:
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+        def get(self):
+            return None
+
+    monkeypatch.setattr(tui.curses, "raw", lambda: calls.append("raw"))
+    monkeypatch.setattr(tui.curses, "curs_set", lambda n: None)
+    monkeypatch.setattr(tui.time, "sleep", lambda s: None)
+    dash = tui.Dashboard(AppConfig(), color=False)
+    snap = _snapshot()
+    monkeypatch.setattr(dash, "_init_colors", lambda: None)
+    monkeypatch.setattr(dash.snapshotter, "fast", lambda: snap)
+    monkeypatch.setattr(dash, "_draw", lambda: None)
+    dash.worker = FakeWorker()
+    dash._main(FakeScreen())
+    assert calls == ["raw"]
+
+
+def test_vanished_selection_reports_instead_of_retargeting(app):
+    keys(app, "2", "j")  # md0:sdb
+    assert app.selections["raid"].key == "md0:sdb"
+    app.snapshot.raid = [a for a in app.snapshot.raid if a.name != "md0"]
+    keys(app, "R")
+    assert app.flow.target == "md0:sdb"
+    assert app.flow.state == "message"
+    assert "no longer exists" in app.flow.message
+
+
+def test_fit_lines_pins_warnings_and_prompt():
+    from srvctl.app import fit_lines
+
+    lines = [("title", "")] + [("step %d" % i, "") for i in range(25)] + [
+        ("  ! ALL DATA on /dev/sdb will be destroyed", "warn"), ("", ""), ("Type sdb sdc to go ahead: _", "accent"),
+        ("didn't match", "warn"), ("Enter confirm", "dim")]
+    shown = fit_lines(lines, 20, "confirm")
+    texts = [t for t, _ in shown]
+    assert len(shown) == 20
+    assert texts[0] == "title"
+    assert "hidden" in texts[1]
+    assert texts[-5:] == [t for t, _ in lines[-5:]]
+    running = fit_lines(lines, 20, "running")
+    assert [t for t, _ in running] == [t for t, _ in lines[-20:]]
+    short = lines[:5]
+    assert fit_lines(short, 20, "plan") == short

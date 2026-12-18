@@ -18,8 +18,9 @@ def safe_read(path: str, default: str = "") -> str:
         return default
 
 
-def run_cmd(args, timeout: float = 5.0) -> Tuple[int, str, str]:
-    """Run a command without a shell and capture output.
+def run_cmd(args, timeout: float = 5.0, new_session: bool = False) -> Tuple[int, str, str]:
+    """Run a command without a shell and capture output. ``new_session`` detaches it from
+    the terminal, so Ctrl-C or a dropped SSH session doesn't kill it.
 
     Returns ``(returncode, stdout, stderr)``.  A missing binary yields
     ``(127, "", "not found")`` and a timeout yields ``(124, "", "timeout")``.
@@ -37,6 +38,7 @@ def run_cmd(args, timeout: float = 5.0) -> Tuple[int, str, str]:
             timeout=timeout,
             env=env,
             errors="replace",
+            start_new_session=new_session,
         )
         return proc.returncode, proc.stdout or "", proc.stderr or ""
     except FileNotFoundError:

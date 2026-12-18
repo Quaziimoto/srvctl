@@ -249,6 +249,9 @@ class Dashboard:
         except curses.error:
             pass
         stdscr.keypad(True)
+        # Raw mode: Ctrl-C arrives as a key instead of SIGINT, which would also hit any
+        # command the app is running (a half-finished mkfs or mdadm is worse than waiting).
+        curses.raw()
         self._init_colors()
         self.snapshotter.fast()
         time.sleep(0.25)

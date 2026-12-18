@@ -8,6 +8,7 @@ from typing import List, Optional
 from . import actions
 from .actions import ActionFlow
 from .collectors.blockdev import Eligibility, list_disks
+from .collectors.raid import read_raid
 from .config import AppConfig
 from .forms import Checklist, Choice, TextField
 from .raidplan import md_members
@@ -53,6 +54,19 @@ TAB_HELP = {
     "errors": ["j/k Up/Dn scroll"],
 }
 FORM_HELP = "Tab next field \u00b7 Up/Dn change \u00b7 Space tick \u00b7 Enter show plan \u00b7 Esc cancel"
+
+
+def fit_lines(lines: List[Line], visible: int, state: str) -> List[Line]:
+    """Fit the action box. Running output keeps the newest lines; a plan keeps its title and
+    its end (warnings, the confirm prompt and any message) and hides steps in between."""
+    if len(lines) <= visible:
+        return lines
+    if state in ("running", "result"):
+        return lines[-visible:]
+    tail = visible - 2
+    hidden = len(lines) - 1 - tail
+    note = ("\u2026 %d line(s) hidden \u2014 make the terminal taller to see every step" % hidden, "warn")
+    return lines[:1] + [note] + lines[-tail:]
 
 
 def flow_lines(flow: ActionFlow, confirm_text: str, tick: int = 0) -> List[Line]:
@@ -206,7 +220,10 @@ class App(Dashboard):
             sel.key, sel.index = None, 0
             self.offsets[self.tab] = 0
             return
-        sel.sync(view)
+        if sel.key is None or sel.key in view.items:
+            sel.sync(view)
+        # A selected row that vanished keeps its key, so the action reports "no longer exists"
+        # instead of quietly acting on the row that moved into its place.
         target = sel.key
         if self.tab == "raid":
             kind = {ord("c"): "create", ord("a"): "add", ord("x"): "remove", ord("R"): "replace",
@@ -227,7 +244,12 @@ class App(Dashboard):
         self._refresh_disks()
         self.confirm_field = TextField(limit=80)
         self.flow = ActionFlow(kind, target, self.snapshot.raid if self.snapshot else [], self.eligibility,
-                               root=is_root(), services=self._services())
+                               root=is_root(), services=self._services(), refresh=self._fresh_state)
+
+    def _fresh_state(self):
+        """Arrays and disks read again right now, for the check just before an action runs."""
+        arrays = read_raid(root=is_root())
+        return arrays, list_disks(md_members=md_members(arrays))
 
     def _close_flow(self) -> None:
         finished = self.flow is not None and self.flow.state == "result"
@@ -401,9 +423,7 @@ class App(Dashboard):
             pass
         self._addstr(0, 2, " %s " % FLOW_TITLES.get(flow.kind, flow.kind), "accent", win)
         visible = box_h - 2
-        if flow.state in ("running", "result") and len(lines) > visible:
-            lines = lines[-visible:]  # keep the newest output in view
-        for i, (text, tag) in enumerate(lines[:visible]):
+        for i, (text, tag) in enumerate(fit_lines(lines, visible, flow.state)):
             self._addstr(1 + i, 2, text[: box_w - 4], tag, win)
         win.noutrefresh()
 

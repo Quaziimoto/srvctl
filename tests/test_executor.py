@@ -239,3 +239,22 @@ def test_tokens_match():
     assert tokens_match("/dev/sdb, sdc", plan) is True
     assert tokens_match("sdb", plan) is False
     assert tokens_match("sdb sdc sdd", plan) is False
+
+
+def test_run_cmd_new_session_detaches_from_terminal_signals():
+    import os
+
+    from srvctl.util import run_cmd
+
+    rc, out, _ = run_cmd(["sh", "-c", "ps -o sid= -p $$"], new_session=True)
+    assert rc == 0
+    assert int(out.split()[0]) != os.getsid(0)
+    rc, out, _ = run_cmd(["sh", "-c", "ps -o sid= -p $$"])
+    assert int(out.split()[0]) == os.getsid(0)
+
+
+def test_detached_runner_used_by_app_flows():
+    import srvctl.actions as actions
+    import inspect
+
+    assert inspect.signature(actions.ActionFlow.start).parameters["runner"].default is actions.run_detached

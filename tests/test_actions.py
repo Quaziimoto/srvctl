@@ -204,3 +204,31 @@ def test_level_follows_chosen_count_until_user_picks():
     disks.toggle()
     flow.sync_level()
     assert flow.form.widget("level").value == "raid1"
+
+
+def test_confirm_rechecks_disks_before_running():
+    swapped = [disk("sda", False, "system disk (holds /)"), disk("sdb"), disk("sdc", False, "has partitions")]
+    flow = ActionFlow("create", None, [], ELIGIBLE, root=True, refresh=lambda: ([], swapped))
+    flow.form.widget("disks").cursor = 1
+    flow.form.widget("disks").toggle()
+    flow.form.widget("disks").move(1)
+    flow.form.widget("disks").toggle()
+    flow.submit_form()
+    flow.proceed()
+    assert flow.confirm("sdb sdc") is False
+    assert flow.state == "message"
+    assert "changed" in flow.message and "nothing was changed" in flow.message
+
+
+def test_confirm_recheck_unchanged_runs():
+    flow = ActionFlow("remove", "md0:sdb", [MIRROR], ELIGIBLE, root=True, refresh=lambda: ([MIRROR], ELIGIBLE))
+    flow.proceed()
+    assert flow.confirm("sdb") is True
+    assert flow.state == "running"
+
+
+def test_confirm_recheck_array_gone():
+    flow = ActionFlow("remove", "md0:sdb", [MIRROR], ELIGIBLE, root=True, refresh=lambda: ([], ELIGIBLE))
+    flow.proceed()
+    assert flow.confirm("sdb") is False
+    assert "no longer exists" in flow.message

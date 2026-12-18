@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from typing import List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from .collectors.blockdev import Eligibility
 from .collectors.kernel import load_kconfig, missing_options
@@ -31,6 +31,14 @@ ARRAY_KINDS = ("add", "scrub")
 MEMBER_KINDS = ("remove", "replace")
 NOT_ROOT = "run srvctl with sudo to do this \u2014 nothing was changed"
 MISMATCH = "didn't match \u2014 nothing was changed"
+CHANGED = ("the disks or arrays changed since this plan was shown \u2014 nothing was changed. "
+           "Open the action again to see a fresh plan.")
+Refresh = Callable[[], Tuple[List[RaidArray], List[Eligibility]]]
+
+
+def run_detached(args, timeout: float = 5.0):
+    """Run an action's command in its own session, out of reach of Ctrl-C and SSH hangups."""
+    return run_cmd(args, timeout=timeout, new_session=True)
 FS_CHOICES = list(FILESYSTEMS) + ["none"]
 
 
@@ -38,7 +46,8 @@ class ActionFlow:
     """``target`` is "md0" for add/scrub, "md0:sdb" for remove/replace, a service name for restart."""
 
     def __init__(self, kind: str, target: Optional[str], arrays: List[RaidArray],
-                 eligibility: List[Eligibility], root: bool, services: Sequence[str] = ()) -> None:
+                 eligibility: List[Eligibility], root: bool, services: Sequence[str] = (),
+                 refresh: Optional[Refresh] = None) -> None:
         if kind not in KINDS:
             raise ValueError("unknown action %r" % kind)
         self.kind = kind
@@ -47,6 +56,7 @@ class ActionFlow:
         self.eligibility = list(eligibility)
         self.root = root
         self.services = list(services)
+        self.refresh = refresh
         self.state = "form"
         self.form: Optional[Form] = None
         self.message = ""
@@ -198,11 +208,36 @@ class ActionFlow:
         if not ok:
             self.message = MISMATCH
             return False
+        if not self._still_current():
+            return False
         self.message = ""
         self.state = "running"
         return True
 
-    def start(self, runner=run_cmd, thread_factory=threading.Thread) -> None:
+    def _still_current(self) -> bool:
+        """Re-read disks and arrays and rebuild the plan; refuse if anything differs from what was shown."""
+        if self.refresh is None:
+            return True
+        try:
+            self.arrays, self.eligibility = self.refresh()
+        except Exception as exc:
+            self._show("could not re-check the disks (%s) \u2014 nothing was changed" % exc)
+            return False
+        problem = self._target_problem()
+        if problem:
+            self._show(problem + " \u2014 nothing was changed")
+            return False
+        try:
+            fresh = render_plan(self._make_plan())
+        except PlanError as exc:
+            self._show("%s \u2014 nothing was changed" % exc)
+            return False
+        if fresh != self.plan_text:
+            self._show(CHANGED)
+            return False
+        return True
+
+    def start(self, runner=run_detached, thread_factory=threading.Thread) -> None:
         if self.state != "running" or self.plan is None or self.result is not None:
             return
 
