@@ -15,10 +15,12 @@ from .forms import Checklist, Choice, TextField
 from .raidplan import md_members
 from .snapshot import is_root
 from .tabs import (
+    DISK_PREFIX,
     TAB_TITLES,
     TABS,
     Selection,
     TabView,
+    clamp_offset,
     disks_view,
     errors_view,
     gentoo_view,
@@ -145,6 +147,7 @@ class App(Dashboard):
         self.offsets = {name: 0 for name in TABS}
         self.eligibility: List[Eligibility] = []
         self.ticks = 0
+        self.body_h = MIN_H - 3  # rows for tab content; updated on every draw
 
     # ------------------------------------------------------------ data
     def _refresh_disks(self) -> None:
@@ -219,8 +222,8 @@ class App(Dashboard):
             if view.items:
                 sel.move(view, moves[key])
             else:
-                self.offsets[self.tab] = max(0, min(max(0, len(view.lines) - 1),
-                                                    self.offsets[self.tab] + moves[key]))
+                self.offsets[self.tab] = clamp_offset(self.offsets[self.tab] + moves[key], len(view.lines),
+                                                      self.body_h)
             return
         if key == curses.KEY_HOME:
             sel.key, sel.index = None, 0
@@ -235,6 +238,13 @@ class App(Dashboard):
             kind = {ord("c"): "create", ord("a"): "add", ord("x"): "remove", ord("R"): "replace",
                     ord("s"): "scrub"}.get(key)
             if kind is None:
+                return
+            if target and target.startswith(DISK_PREFIX):
+                # A disk outside any array: create starts with it ticked; array actions ask for an array.
+                disk = target[len(DISK_PREFIX):]
+                self._open(kind, None)
+                if kind == "create":
+                    self._tick_disk(disk)
                 return
             if kind in ("add", "scrub") and target:
                 target = target.split(":")[0]
@@ -256,6 +266,17 @@ class App(Dashboard):
         """Arrays and disks read again right now, for the check just before an action runs."""
         arrays = read_raid(root=is_root())
         return arrays, list_disks(md_members=md_members(arrays))
+
+    def _tick_disk(self, name: str) -> None:
+        flow = self.flow
+        if flow is None or flow.state != "form" or flow.form is None:
+            return
+        disks = flow.form.widget("disks")
+        for index, (label, ok, _reason) in enumerate(disks.items):
+            if label == name and ok:
+                disks.cursor = index
+                disks.toggle()
+                flow.sync_level()
 
     def _close_flow(self) -> None:
         finished = self.flow is not None and self.flow.state == "result"
@@ -400,6 +421,7 @@ class App(Dashboard):
         sel = self.selections[self.tab]
         sel.sync(view)
         body_top, body_h = 2, height - 3
+        self.body_h = body_h
         row = sel.row(view)
         offset = self.offsets[self.tab]
         if row is not None:
@@ -408,6 +430,8 @@ class App(Dashboard):
             elif row >= offset + body_h:
                 offset = row - body_h + 1
             offset = max(0, offset)
+        else:
+            offset = clamp_offset(offset, len(view.lines), body_h)
         self.offsets[self.tab] = offset
         for i, (text, tag) in enumerate(view.lines[offset:offset + body_h]):
             selected = row is not None and offset + i == row
