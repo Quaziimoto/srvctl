@@ -1,0 +1,16 @@
+Runlevel: boot
+ hwclock                                                           [  started  ]
+ localmount                                                        [  started  ]
+Runlevel: default
+ sshd                                                              [  crashed  ]
+ cronie                                                            [  started 3 day(s) 02:01:44 (0) ]
+ nginx                                                             [  stopped  ]
+ mdadm                                                             [  started  ]
+Runlevel: shutdown
+ savecache                                                         [  stopped  ]
+Dynamic Runlevel: hotplugged
+ net.eth1                                                          [  stopped  ]
+Dynamic Runlevel: needed/wanted
+ sysfs                                                             [  started  ]
+Dynamic Runlevel: manual
+ smartd                                                            [  failed  ]

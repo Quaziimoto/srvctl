@@ -143,23 +143,6 @@ def status_text(snapshot: Snapshot, cfg: AppConfig, alerts: List[Alert]) -> str:
                 snapshot.tcp.time_wait,
             )
         )
-    workloads = snapshot.workloads
-    if workloads.vms or workloads.ai or workloads.virt_services or workloads.containers:
-        names = []
-        for item in workloads.vms[:3]:
-            names.append("VM " + item.name)
-        for item in workloads.ai[:3]:
-            label = item.name + (":" + item.detail if item.detail else "")
-            names.append("AI " + label)
-        lines.append(
-            "Workloads %d VM(s), %d AI runtime(s), %d container(s)  %s"
-            % (
-                len(workloads.vms),
-                len(workloads.ai),
-                workloads.containers,
-                ", ".join(names + workloads.virt_services[:2]),
-            )
-        )
     sensors = snapshot.sensors
     if sensors.temps:
         hottest = max(sensors.temps, key=lambda item: item.celsius)
@@ -175,48 +158,8 @@ def status_text(snapshot: Snapshot, cfg: AppConfig, alerts: List[Alert]) -> str:
                 for array in snapshot.raid[:4]
             )
         )
-    if snapshot.ai.available:
-        ai = snapshot.ai
-        if ai.models:
-            loaded = {model.name for model in ai.loaded}
-            names = ", ".join(
-                model.name + ("*" if model.name in loaded else "") for model in ai.models[:3]
-            )
-            lines.append("AI       %d model(s)%s  %s" % (len(ai.models), " (loaded *)" if loaded else "", names))
     if snapshot.slow is not None:
-        services = snapshot.slow.services
-        if services.available:
-            lines.append(
-                "Services %d failed%s"
-                % (
-                    len(services.failed),
-                    (": " + ", ".join(services.failed[:4])) if services.failed else "",
-                )
-            )
-        updates = snapshot.slow.updates
-        if updates.available:
-            reboot = updates.reboot_required
-            reboot_text = "unknown" if reboot is None else ("yes" if reboot else "no")
-            lines.append(
-                "Updates  %s package(s), %s security, reboot required: %s"
-                % (
-                    updates.updates if updates.updates is not None else "?",
-                    updates.security if updates.security is not None else "?",
-                    reboot_text,
-                )
-            )
-        else:
-            lines.append("Updates  n/a (%s)" % (updates.detail or "unavailable"))
-        security = snapshot.slow.security
-        lines.append(
-            "Security SELinux %s  firewall %s  ssh fails(%s): %s"
-            % (
-                security.selinux,
-                security.firewall,
-                snapshot.slow.journal.window,
-                "?" if security.failed_ssh is None else security.failed_ssh,
-            )
-        )
+        lines.extend(_slow_status_lines(snapshot.slow))
     return "\n".join(lines)
 
 
@@ -350,76 +293,63 @@ def network_text(snapshot: Snapshot) -> str:
     return text
 
 
+def _slow_status_lines(slow) -> List[str]:
+    lines = []
+    services = slow.services
+    if services.available:
+        bad = ["%s (%s)" % (e.name, e.state) for e in services.bad]
+        lines.append("Services %d problem(s)%s" % (len(bad), (": " + ", ".join(bad[:4])) if bad else ""))
+    else:
+        lines.append("Services n/a (%s)" % (services.note or "unavailable"))
+    lines.append("Gentoo   " + portage_summary(slow.portage))
+    return lines
+
+
+def portage_summary(portage) -> str:
+    sync = "?" if portage.sync_age_days is None else "%.0fd ago" % portage.sync_age_days
+    pending = "?" if portage.pending_updates is None else str(portage.pending_updates)
+    glsa = "n/a" if portage.glsa is None else str(len(portage.glsa))
+    return "sync %s  updates %s  GLSA %s  ._cfg %d" % (sync, pending, glsa, len(portage.cfg_updates))
+
+
 def services_text(snapshot: Snapshot) -> str:
     slow = snapshot.slow
     if slow is None or not slow.services.available:
-        return "systemd information unavailable"
+        note = slow.services.note if slow is not None else ""
+        return "OpenRC information unavailable" + (" (%s)" % note if note else "")
     services = slow.services
-    lines = []
-    lines.append("Failed units: %s" % (", ".join(services.failed) if services.failed else "none"))
-    lines.append("")
-    rows = [(entry.name, entry.load_state, entry.active, entry.sub) for entry in services.watched]
+    bad = ", ".join("%s (%s)" % (e.name, e.state) for e in services.bad) or "none"
+    lines = ["Problems: %s" % bad, ""]
+    rows = [(e.name, e.runlevel, e.state) for e in services.entries]
     if rows:
-        lines.append(format_table(["WATCHED UNIT", "LOAD", "ACTIVE", "SUB"], rows))
-    if services.timers:
-        lines.append("")
-        lines.append(format_table(["TIMER", "NEXT"], services.timers))
+        lines.append(format_table(["SERVICE", "RUNLEVEL", "STATE"], rows))
     return "\n".join(lines)
 
 
 def logs_text(snapshot: Snapshot) -> str:
     slow = snapshot.slow
-    if slow is None or not slow.journal.available:
-        return "journald information unavailable"
-    journal = slow.journal
-    lines = [
-        "Window %s, priority %s, %d line(s); failed SSH logins: %s; OOM events (24h): %s"
-        % (
-            journal.window,
-            "configured",
-            len(journal.lines),
-            "?" if journal.failed_ssh is None else journal.failed_ssh,
-            "?" if journal.oom is None else journal.oom,
-        ),
-        "",
-    ]
-    lines.extend(journal.lines)
+    if slow is None or not slow.klog.available:
+        note = slow.klog.note if slow is not None else ""
+        return "kernel log unavailable" + (" (%s)" % note if note else "")
+    klog = slow.klog
+    lines = ["%d disk/I-O error line(s) from %s" % (len(klog.errors), klog.source), ""]
+    lines.extend("%s  %-8s %s" % (e.when, e.device, e.message) for e in klog.errors)
     return "\n".join(lines)
 
 
 def updates_text(snapshot: Snapshot) -> str:
     slow = snapshot.slow
-    if slow is None or not slow.updates.available:
-        detail = slow.updates.detail if slow is not None else "unavailable"
-        return "package update information unavailable (%s)" % (detail or "unavailable")
-    updates = slow.updates
-    reboot = updates.reboot_required
-    lines = [
-        "Pending updates: %s" % ("?" if updates.updates is None else updates.updates),
-        "Security updates: %s" % ("?" if updates.security is None else updates.security),
-        "Reboot required: %s" % ("unknown" if reboot is None else ("yes" if reboot else "no")),
-        "Services needing restart: %s"
-        % ("?" if updates.restart_services is None else updates.restart_services),
-    ]
-    return "\n".join(lines)
-
-
-def security_text(snapshot: Snapshot) -> str:
-    slow = snapshot.slow
     if slow is None:
-        return "security information unavailable"
-    security = slow.security
-    journal = slow.journal
+        return "Gentoo information unavailable"
+    p = slow.portage
     lines = [
-        "SELinux: %s" % security.selinux,
-        "Firewall: %s" % security.firewall,
-        "Failed SSH logins (%s): %s"
-        % (journal.window, "?" if security.failed_ssh is None else security.failed_ssh),
-        "OOM events (24h): %s" % ("?" if journal.oom is None else journal.oom),
-        "Failed systemd units: %d" % security.failed_units,
-        "Listening sockets: %d" % security.listening,
-        "Logged-in users: %s" % (", ".join(security.users) if security.users else "none"),
+        "Last sync: %s" % ("unknown" if p.sync_age_days is None else "%.1f day(s) ago" % p.sync_age_days),
+        "Pending @world updates: %s" % ("?" if p.pending_updates is None else p.pending_updates),
+        "GLSA advisories: %s" % ("n/a" if p.glsa is None else (", ".join(p.glsa) or "none")),
+        "Config updates (._cfg): %s" % (", ".join(p.cfg_updates) or "none"),
+        "Kernel: %s" % (p.kernel_mismatch or "running kernel matches /usr/src/linux"),
     ]
+    lines.extend("Note: " + n for n in p.notes)
     return "\n".join(lines)
 
 

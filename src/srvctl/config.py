@@ -128,6 +128,10 @@ class Thresholds:
     check_selinux: bool = True
     check_firewall: bool = True
     updates_warn: bool = True
+    temp_warn: float = 50.0
+    temp_crit: float = 60.0
+    sync_warn_days: float = 7.0
+    sync_crit_days: float = 30.0
 
 
 @dataclass

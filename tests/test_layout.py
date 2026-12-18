@@ -25,15 +25,15 @@ class LayoutTests(unittest.TestCase):
         for expected in (
             "cpu",
             "memory",
-            "workloads",
+            "raid",
             "network",
             "disk",
             "diskio",
             "services",
-            "security",
+            "gentoo",
             "processes",
             "alerts",
-            "journal",
+            "klog",
         ):
             self.assertIn(expected, names)
         # No panel may extend into the header or footer rows.
@@ -48,7 +48,7 @@ class LayoutTests(unittest.TestCase):
         assert_valid(self, placements, width, height)
         names = {panel[0] for panel in placements}
         self.assertIn("processes", names)
-        self.assertIn("journal", names)
+        self.assertIn("klog", names)
         self.assertNotIn("diskio", names)  # folded into the disk panel
 
     def test_compact_layout(self):

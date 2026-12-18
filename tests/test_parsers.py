@@ -2,12 +2,9 @@ import unittest
 
 from srvctl.collectors.cpu import parse_cpu_stat
 from srvctl.collectors.disk import parse_diskstats, parse_mounts
-from srvctl.collectors.logs import parse_journal_output
 from srvctl.collectors.memory import parse_meminfo, parse_vmstat
 from srvctl.collectors.network import parse_net_dev, parse_tcp_counts
 from srvctl.collectors.processes import parse_proc_stat, parse_statm
-from srvctl.collectors.services import parse_failed_units, parse_show_output, parse_timers
-from srvctl.collectors.updates import parse_check_update, parse_updateinfo
 
 
 class CpuParserTests(unittest.TestCase):
@@ -119,58 +116,6 @@ class ProcessParserTests(unittest.TestCase):
     def test_statm(self):
         self.assertEqual(parse_statm("100 42 10 5 0 0 0"), 42)
         self.assertEqual(parse_statm("bad"), 0)
-
-
-class ServiceParserTests(unittest.TestCase):
-    def test_failed_units(self):
-        text = (
-            "\u25cf backup.service loaded failed failed Nightly backup\n"
-            "  tailscaled.service loaded failed failed Tailscale\n"
-            "\u25cf session-c24.scope loaded failed failed Session c24\n"
-            "  run-user-0.mount loaded failed failed /run/user/0\n"
-        )
-        self.assertEqual(parse_failed_units(text), ["backup.service", "tailscaled.service"])
-
-    def test_show_output(self):
-        values = parse_show_output("LoadState=loaded\nActiveState=active\nSubState=running\n")
-        self.assertEqual(values["ActiveState"], "active")
-
-    def test_timers(self):
-        text = "Fri 2026-12-11 15:00:00 UTC  2h 10min left  Thu 2026-12-10 15:00:00 UTC  22h ago backup.timer backup.service\n"
-        timers = parse_timers(text)
-        self.assertEqual(timers[0][0], "backup.timer")
-        self.assertIn("2026-12-11", timers[0][1])
-
-
-class UpdateParserTests(unittest.TestCase):
-    def test_check_update(self):
-        text = (
-            "Last metadata expiration check: 0:10:00 ago.\n"
-            "kernel.x86_64        5.14.0-427.13.1.el9_4    baseos\n"
-            "openssl-libs.x86_64  1:3.0.7-27.el9             baseos\n"
-            "\n"
-            "Obsoleting Packages\n"
-        )
-        self.assertEqual(parse_check_update(text), 2)
-
-    def test_updateinfo(self):
-        text = (
-            "Last metadata expiration check: 0:01:00 ago.\n"
-            "RHSA-2026:1234 Important/Sec. kernel.x86_64 5.14.0-427.13.1.el9_4\n"
-        )
-        self.assertEqual(parse_updateinfo(text), 1)
-
-
-class JournalParserTests(unittest.TestCase):
-    def test_skip_boot_header(self):
-        text = (
-            "-- Logs begin at Thu 2026-12-10 00:00:00 UTC, end at Fri 2026-12-11 00:00:00 UTC. --\n"
-            "2026-12-11T10:00:00+0000 host sshd[1]: Accepted publickey for root\n"
-            "\n"
-        )
-        lines = parse_journal_output(text)
-        self.assertEqual(len(lines), 1)
-        self.assertIn("Accepted publickey", lines[0])
 
 
 if __name__ == "__main__":

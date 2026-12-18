@@ -5,17 +5,14 @@ from srvctl.config import AppConfig, Thresholds
 from srvctl.model import (
     Alert,
     CpuInfo,
-    JournalReport,
     MemInfo,
     MountUsage,
-    SecurityReport,
     ServiceEntry,
     ServiceReport,
     SlowReport,
     Snapshot,
     SystemInfo,
     TcpCounts,
-    UpdateReport,
 )
 
 
@@ -33,12 +30,7 @@ def make_snapshot(**kwargs):
 
 
 def slow_with(**kwargs):
-    slow = SlowReport(
-        services=ServiceReport(available=True),
-        journal=JournalReport(available=True),
-        updates=UpdateReport(available=True),
-        security=SecurityReport(selinux="Enforcing", firewall="running"),
-    )
+    slow = SlowReport(services=ServiceReport(available=True))
     for key, value in kwargs.items():
         setattr(slow, key, value)
     return slow
@@ -127,76 +119,15 @@ class CpuCheckTests(unittest.TestCase):
 
 
 class ServiceCheckTests(unittest.TestCase):
-    def test_failed_unit_is_crit(self):
-        snapshot = make_snapshot(slow=slow_with(services=ServiceReport(available=True, failed=["x.service"])))
+    def test_openrc_crashed_is_crit(self):
+        bad = ServiceEntry(name="sshd", runlevel="default", state="crashed")
+        snapshot = make_snapshot(slow=slow_with(services=ServiceReport(available=True, entries=[bad], bad=[bad])))
         alerts = evaluate(snapshot, AppConfig())
-        self.assertTrue(any(a.source == "services" and a.level == "CRIT" for a in alerts))
+        self.assertTrue(any(a.source == "services" and a.level == "CRIT" and "sshd" in a.message for a in alerts))
 
-    def test_watched_stopped_is_warn(self):
-        snapshot = make_snapshot(
-            slow=slow_with(
-                services=ServiceReport(
-                    available=True,
-                    watched=[ServiceEntry(name="sshd", load_state="loaded", active="inactive")],
-                )
-            )
-        )
-        alerts = evaluate(snapshot, AppConfig())
-        self.assertTrue(any(a.source == "service" and a.level == "WARN" for a in alerts))
-
-    def test_missing_watched_unit_ignored(self):
-        snapshot = make_snapshot(
-            slow=slow_with(
-                services=ServiceReport(
-                    available=True,
-                    watched=[ServiceEntry(name="nope", load_state="not-found", active="inactive")],
-                )
-            )
-        )
-        self.assertFalse(any(a.source == "service" for a in evaluate(snapshot, AppConfig())))
-
-
-class SecurityAndUpdateCheckTests(unittest.TestCase):
-    def test_selinux_permissive_and_firewall_down(self):
-        snapshot = make_snapshot(
-            slow=slow_with(security=SecurityReport(selinux="Permissive", firewall="not running"))
-        )
-        alerts = evaluate(snapshot, AppConfig())
-        self.assertTrue(any(a.source == "selinux" for a in alerts))
-        self.assertTrue(any(a.source == "firewall" for a in alerts))
-
-    def test_selinux_unavailable_ignored(self):
-        snapshot = make_snapshot(
-            slow=slow_with(security=SecurityReport(selinux="unavailable", firewall="not installed"))
-        )
-        self.assertFalse(any(a.source in ("selinux", "firewall") for a in evaluate(snapshot, AppConfig())))
-
-    def test_failed_ssh_threshold(self):
-        snapshot = make_snapshot(
-            slow=slow_with(journal=JournalReport(available=True, failed_ssh=12, window="1h"))
-        )
-        alerts = evaluate(snapshot, AppConfig())
-        self.assertTrue(any(a.source == "access" for a in alerts))
-
-    def test_oom_alert(self):
-        snapshot = make_snapshot(
-            slow=slow_with(journal=JournalReport(available=True, oom=1, window="1h"))
-        )
-        self.assertTrue(any(a.source == "oom" for a in evaluate(snapshot, AppConfig())))
-
-    def test_security_updates_warn(self):
-        snapshot = make_snapshot(
-            slow=slow_with(updates=UpdateReport(available=True, updates=3, security=1, reboot_required=False))
-        )
-        alerts = evaluate(snapshot, AppConfig())
-        self.assertTrue(any(a.source == "updates" and a.level == "WARN" for a in alerts))
-
-    def test_updates_disabled_no_alerts(self):
-        cfg = AppConfig(thresholds=Thresholds(updates_warn=False))
-        snapshot = make_snapshot(
-            slow=slow_with(updates=UpdateReport(available=True, updates=3, security=1, reboot_required=True))
-        )
-        self.assertFalse(any(a.source == "updates" for a in evaluate(snapshot, cfg)))
+    def test_openrc_unavailable_no_alert(self):
+        snapshot = make_snapshot(slow=slow_with(services=ServiceReport(available=False)))
+        self.assertFalse(any(a.source == "services" for a in evaluate(snapshot, AppConfig())))
 
 
 class ConfigThresholdTests(unittest.TestCase):

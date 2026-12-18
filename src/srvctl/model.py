@@ -113,27 +113,6 @@ class ProcInfo:
 
 
 @dataclass
-class Workload:
-    """A virtual machine or AI runtime discovered from the process table."""
-
-    kind: str = ""  # "vm" or "ai"
-    name: str = ""
-    pid: int = 0
-    cpu: float = 0.0
-    mem: float = 0.0
-    rss: int = 0
-    detail: str = ""
-
-
-@dataclass
-class WorkloadReport:
-    vms: List[Workload] = field(default_factory=list)
-    ai: List[Workload] = field(default_factory=list)
-    virt_services: List[str] = field(default_factory=list)
-    containers: int = 0
-
-
-@dataclass
 class TempReading:
     label: str = ""
     celsius: float = 0.0
@@ -144,28 +123,6 @@ class SensorReport:
     temps: List[TempReading] = field(default_factory=list)
     max_temp: Optional[float] = None
     avg_temp: Optional[float] = None
-
-
-@dataclass
-class AIModel:
-    name: str = ""
-    size: str = ""
-    loaded: bool = False
-    processor: str = ""
-    until: str = ""
-    family: str = ""
-    params: str = ""
-    quant: str = ""
-    context: int = 0
-
-
-@dataclass
-class AIReport:
-    available: bool = False
-    models: List[AIModel] = field(default_factory=list)
-    loaded: List[AIModel] = field(default_factory=list)
-    version: str = ""
-    error: str = ""
 
 
 @dataclass
@@ -190,54 +147,63 @@ class RaidArray:
 @dataclass
 class ServiceEntry:
     name: str = ""
-    load_state: str = ""
-    active: str = ""
-    sub: str = ""
+    runlevel: str = ""
+    state: str = ""
 
 
 @dataclass
 class ServiceReport:
     available: bool = False
-    failed: List[str] = field(default_factory=list)
-    watched: List[ServiceEntry] = field(default_factory=list)
-    timers: List[Tuple[str, str]] = field(default_factory=list)
+    entries: List[ServiceEntry] = field(default_factory=list)
+    bad: List[ServiceEntry] = field(default_factory=list)
+    note: str = ""
 
 
 @dataclass
-class JournalReport:
+class DiskError:
+    device: str = ""
+    when: str = ""
+    message: str = ""
+
+
+@dataclass
+class KlogReport:
     available: bool = False
-    lines: List[str] = field(default_factory=list)
-    failed_ssh: Optional[int] = None
-    oom: Optional[int] = None
-    window: str = "1h"
+    errors: List[DiskError] = field(default_factory=list)
+    source: str = ""
+    note: str = ""
 
 
 @dataclass
-class UpdateReport:
+class PortageReport:
+    sync_age_days: Optional[float] = None
+    pending_updates: Optional[int] = None
+    glsa: Optional[List[str]] = None
+    cfg_updates: List[str] = field(default_factory=list)
+    kernel_mismatch: Optional[str] = None
+    notes: List[str] = field(default_factory=list)
+
+
+@dataclass
+class SmartReport:
+    device: str = ""
     available: bool = False
-    updates: Optional[int] = None
-    security: Optional[int] = None
-    reboot_required: Optional[bool] = None
-    restart_services: Optional[int] = None
-    detail: str = ""
-
-
-@dataclass
-class SecurityReport:
-    selinux: str = "unavailable"
-    firewall: str = "unknown"
-    failed_ssh: Optional[int] = None
-    users: List[str] = field(default_factory=list)
-    listening: int = 0
-    failed_units: int = 0
+    passed: Optional[bool] = None
+    temp_c: Optional[int] = None
+    reallocated: Optional[int] = None
+    pending: Optional[int] = None
+    uncorrectable: Optional[int] = None
+    power_on_hours: Optional[int] = None
+    error_log_count: int = 0
+    note: str = ""
 
 
 @dataclass
 class SlowReport:
     services: ServiceReport = field(default_factory=ServiceReport)
-    journal: JournalReport = field(default_factory=JournalReport)
-    updates: UpdateReport = field(default_factory=UpdateReport)
-    security: SecurityReport = field(default_factory=SecurityReport)
+    klog: KlogReport = field(default_factory=KlogReport)
+    portage: PortageReport = field(default_factory=PortageReport)
+    smart: List[SmartReport] = field(default_factory=list)
     chrony: str = "n/a"
     collected_at: float = 0.0
     error: str = ""
@@ -255,10 +221,8 @@ class Snapshot:
     tcp: TcpCounts = field(default_factory=TcpCounts)
     procs: List[ProcInfo] = field(default_factory=list)
     proc_counts: Dict[str, int] = field(default_factory=dict)
-    workloads: WorkloadReport = field(default_factory=WorkloadReport)
     sensors: SensorReport = field(default_factory=SensorReport)
     raid: List[RaidArray] = field(default_factory=list)
-    ai: AIReport = field(default_factory=AIReport)
     slow: Optional[SlowReport] = None
 
 

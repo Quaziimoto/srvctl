@@ -2,26 +2,31 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from typing import List, Optional
 
 from .config import AppConfig
-from .collectors.ai import AICollector
 from .collectors.cpu import CpuSampler
 from .collectors.disk import DiskSampler
-from .collectors.logs import LogCollector
+from .collectors.klog import collect_klog
 from .collectors.memory import MemSampler
 from .collectors.network import NetSampler
+from .collectors.openrc import collect_services
+from .collectors.portage import PortageCollector
 from .collectors.processes import ProcSampler
 from .collectors.raid import read_raid
-from .collectors.security import SecurityCollector
 from .collectors.sensors import read_sensors
-from .collectors.services import ServiceCollector
+from .collectors.smart import read_smart
+from .collectors.blockdev import LSBLK_ARGS, parse_lsblk
 from .collectors.system import chrony_status, dynamic_system, static_system
-from .collectors.updates import UpdateCollector
-from .collectors.workloads import detect_workloads
-from .model import SlowReport, Snapshot, UpdateReport
+from .model import SlowReport, Snapshot
+from .util import run_cmd
+
+
+def is_root() -> bool:
+    return os.geteuid() == 0
 
 
 class Snapshotter:
@@ -35,13 +40,7 @@ class Snapshotter:
         self._disk = DiskSampler()
         self._net = NetSampler()
         self._procs = ProcSampler()
-        self._services = ServiceCollector(cfg.watch)
-        self._logs = LogCollector(cfg.log_window, cfg.log_priority, cfg.log_max_lines)
-        self._updates = UpdateCollector(cfg.updates_enabled)
-        self._security = SecurityCollector()
-        self._ai = AICollector()
-        self._last_users: List[str] = []
-        self._last_listening = 0
+        self._portage = PortageCollector()
 
     def fast(self) -> Snapshot:
         cpu = self._cpu.sample()
@@ -49,16 +48,9 @@ class Snapshotter:
         mounts, diskio = self._disk.sample()
         ifaces, tcp = self._net.sample()
         procs, counts = self._procs.sample(mem.total)
-        workloads = detect_workloads(procs)
-        sensors = read_sensors()
-        raid = read_raid()
-        ai = self._ai.collect()
-        system = dynamic_system(self.static)
-        self._last_users = system.users
-        self._last_listening = tcp.listen
         return Snapshot(
             timestamp=time.time(),
-            system=system,
+            system=dynamic_system(self.static),
             cpu=cpu,
             mem=mem,
             mounts=mounts,
@@ -67,38 +59,18 @@ class Snapshotter:
             tcp=tcp,
             procs=procs,
             proc_counts=counts,
-            workloads=workloads,
-            sensors=sensors,
-            raid=raid,
-            ai=ai,
+            sensors=read_sensors(),
+            raid=read_raid(root=is_root()),
         )
 
-    def slow(
-        self,
-        users: Optional[List[str]] = None,
-        listening: Optional[int] = None,
-        quick: bool = False,
-    ) -> SlowReport:
-        users = self._last_users if users is None else users
-        listening = self._last_listening if listening is None else listening
-        services = self._services.collect()
-        journal = self._logs.collect()
-        if quick:
-            # First paint: skip the expensive dnf query unless it is cached.
-            updates = self._updates.cached() or UpdateReport(detail="checking\u2026")
-        else:
-            updates = self._updates.collect()
-        security = self._security.collect(
-            journal,
-            users,
-            listening,
-            len(services.failed),
-        )
+    def slow(self, quick: bool = False) -> SlowReport:
+        rc, out, _ = run_cmd(LSBLK_ARGS)
+        disks = [d.name for d in parse_lsblk(out if rc == 0 else "")]
         return SlowReport(
-            services=services,
-            journal=journal,
-            updates=updates,
-            security=security,
+            services=collect_services(),
+            klog=collect_klog(),
+            portage=self._portage.collect(quick=quick),
+            smart=read_smart(disks, root=is_root()),
             chrony=chrony_status(),
             collected_at=time.time(),
         )
@@ -108,7 +80,7 @@ class Snapshotter:
             self.fast()
             time.sleep(0.25)
         snapshot = self.fast()
-        snapshot.slow = self.slow(snapshot.system.users, snapshot.tcp.listen)
+        snapshot.slow = self.slow()
         return snapshot
 
 

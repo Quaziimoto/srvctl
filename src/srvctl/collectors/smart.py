@@ -3,26 +3,12 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from typing import List, Optional
 
+from ..model import SmartReport
 from ..util import have, run_cmd
 
 INSTALL_NOTE = "unavailable — install sys-apps/smartmontools"
-
-
-@dataclass
-class SmartReport:
-    device: str = ""
-    available: bool = False
-    passed: Optional[bool] = None
-    temp_c: Optional[int] = None
-    reallocated: Optional[int] = None
-    pending: Optional[int] = None
-    uncorrectable: Optional[int] = None
-    power_on_hours: Optional[int] = None
-    error_log_count: int = 0
-    note: str = ""
 
 
 def _attr(table, attr_id) -> Optional[int]:

@@ -125,67 +125,11 @@ def _check_cpu(snapshot: Snapshot, th: Thresholds) -> List[Alert]:
 
 
 def _check_services(snapshot: Snapshot, th: Thresholds) -> List[Alert]:
-    alerts: List[Alert] = []
     slow = snapshot.slow
     if slow is None or not slow.services.available:
-        return alerts
-    failed = slow.services.failed
-    if failed:
-        alerts.append(
-            Alert("CRIT", "services", "%d failed unit(s): %s" % (len(failed), ", ".join(failed[:4])))
-        )
-    for entry in slow.services.watched:
-        if entry.load_state in ("not-found", "masked", "unknown"):
-            continue
-        if entry.active == "failed":
-            alerts.append(Alert("CRIT", "service", "%s is failed" % entry.name))
-        elif entry.active != "active" and th.watched_service_warn:
-            state = entry.active or "unknown"
-            alerts.append(Alert("WARN", "service", "%s is %s" % (entry.name, state)))
-    return alerts
-
-
-def _check_updates(snapshot: Snapshot, th: Thresholds) -> List[Alert]:
-    alerts: List[Alert] = []
-    slow = snapshot.slow
-    if slow is None or not slow.updates.available:
-        return alerts
-    updates = slow.updates
-    if th.updates_warn:
-        if updates.security:
-            alerts.append(Alert("WARN", "updates", "%d security update(s) available" % updates.security))
-        if updates.updates:
-            alerts.append(Alert("WARN", "updates", "%d package update(s) available" % updates.updates))
-        if updates.reboot_required:
-            alerts.append(Alert("WARN", "updates", "reboot required to finish updates"))
-    return alerts
-
-
-def _check_security(snapshot: Snapshot, th: Thresholds) -> List[Alert]:
-    alerts: List[Alert] = []
-    slow = snapshot.slow
-    if slow is None:
-        return alerts
-    security = slow.security
-    failed_ssh = security.failed_ssh
-    if failed_ssh is None:
-        failed_ssh = slow.journal.failed_ssh
-    if th.check_selinux and security.selinux not in ("Enforcing", "unavailable", "unknown"):
-        alerts.append(Alert("WARN", "selinux", "SELinux is %s" % security.selinux.lower()))
-    if th.check_firewall and security.firewall in ("not running", "inactive", "stopped"):
-        alerts.append(Alert("WARN", "firewall", "host firewall is %s" % security.firewall))
-    if failed_ssh is not None and failed_ssh >= th.ssh_fail_warn:
-        alerts.append(
-            Alert(
-                "WARN",
-                "access",
-                "%d failed SSH login(s) in the last %s"
-                % (failed_ssh, slow.journal.window),
-            )
-        )
-    if slow.journal.oom:
-        alerts.append(Alert("WARN", "oom", "%d OOM event(s) in the last 24h" % slow.journal.oom))
-    return alerts
+        return []
+    return [Alert("CRIT", "services", "%s is %s (runlevel %s)" % (e.name, e.state, e.runlevel))
+            for e in slow.services.bad]
 
 
 def evaluate(snapshot: Snapshot, cfg: AppConfig) -> List[Alert]:
@@ -195,6 +139,4 @@ def evaluate(snapshot: Snapshot, cfg: AppConfig) -> List[Alert]:
     alerts.extend(_check_memory(snapshot, th))
     alerts.extend(_check_disk(snapshot, th))
     alerts.extend(_check_services(snapshot, th))
-    alerts.extend(_check_security(snapshot, th))
-    alerts.extend(_check_updates(snapshot, th))
     return alerts

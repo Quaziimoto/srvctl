@@ -5,16 +5,15 @@ from srvctl.config import AppConfig
 from srvctl.model import (
     Alert,
     CpuInfo,
-    JournalReport,
     MemInfo,
     MountUsage,
-    SecurityReport,
     ServiceReport,
+    PortageReport,
+    ServiceEntry,
     SlowReport,
     Snapshot,
     SystemInfo,
     TcpCounts,
-    UpdateReport,
 )
 from srvctl.renderers import (
     check_text,
@@ -28,22 +27,14 @@ from srvctl.renderers import (
 
 
 def sample_snapshot():
+    bad = ServiceEntry(name="backup", runlevel="default", state="crashed")
     slow = SlowReport(
-        services=ServiceReport(available=True, failed=["backup.service"]),
-        journal=JournalReport(available=True, lines=["sshd failed password"], failed_ssh=3, window="1h"),
-        updates=UpdateReport(available=True, updates=2, security=1, reboot_required=False),
-        security=SecurityReport(
-            selinux="Enforcing",
-            firewall="running",
-            failed_ssh=3,
-            users=["admin"],
-            listening=3,
-            failed_units=1,
-        ),
+        services=ServiceReport(available=True, entries=[bad], bad=[bad]),
+        portage=PortageReport(sync_age_days=3.2, pending_updates=4, glsa=["202412-01"], cfg_updates=["/etc/x"]),
         chrony="synced (+0.1ms)",
     )
     return Snapshot(
-        system=SystemInfo(hostname="host01", os_name="RHEL 9.8", uptime=90061.0, load1=0.4, cpu_count=4),
+        system=SystemInfo(hostname="host01", os_name="Gentoo Linux", uptime=90061.0, load1=0.4, cpu_count=4),
         cpu=CpuInfo(total=38.0, per_core=[20.0, 35.0, 42.0, 10.0], procs_running=2, procs_total=214),
         mem=MemInfo(total=16000000000, used=11200000000, available=4800000000, swap_total=4000000000, swap_used=200000000),
         mounts=[MountUsage(mount="/", total=100, used=72, free=28, pct=72.0, inode_pct=12.0)],
@@ -64,13 +55,14 @@ class TableTests(unittest.TestCase):
 class StatusTests(unittest.TestCase):
     def test_status_contains_sections(self):
         snapshot = sample_snapshot()
-        alerts = [Alert("CRIT", "services", "1 failed unit: backup.service")]
+        alerts = [Alert("CRIT", "services", "backup is crashed")]
         text = status_text(snapshot, AppConfig(), alerts)
         self.assertIn("Status: CRIT", text)
         self.assertIn("CPU", text)
         self.assertIn("Memory", text)
         self.assertIn("host01", text)
-        self.assertIn("backup.service", text)
+        self.assertIn("backup (crashed)", text)
+        self.assertIn("Gentoo   sync 3d ago  updates 4  GLSA 1  ._cfg 1", text)
 
     def test_cpu_text_lists_processes_header(self):
         text = cpu_text(sample_snapshot())

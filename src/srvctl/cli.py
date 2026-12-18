@@ -19,7 +19,6 @@ from .renderers import (
     network_text,
     render_alerts_json,
     render_json,
-    security_text,
     services_text,
     status_text,
     updates_text,
@@ -71,7 +70,6 @@ def build_parser() -> argparse.ArgumentParser:
         ("services", "systemd failed units and watched services"),
         ("logs", "recent journal errors and access failures"),
         ("updates", "pending dnf updates and reboot state"),
-        ("security", "SELinux, firewall and access posture"),
     ):
         sub.add_parser(name, parents=[common], help=text)
 
@@ -114,8 +112,6 @@ def _section_text(name: str, snapshot) -> str:
         return logs_text(snapshot)
     if name == "updates":
         return updates_text(snapshot)
-    if name == "security":
-        return security_text(snapshot)
     raise ValueError(name)
 
 
@@ -160,7 +156,7 @@ def main(argv=None) -> int:
             return 130
         return 0
 
-    slow = command in ("status", "check", "services", "logs", "updates", "security", "snapshot")
+    slow = command in ("status", "check", "services", "logs", "updates", "snapshot")
     try:
         snapshot = _snapshot(cfg, slow=slow)
         alerts = evaluate(snapshot, cfg)

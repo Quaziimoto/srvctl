@@ -1,7 +1,6 @@
 import unittest
 
 from srvctl.art import MODEL_ART, graph, model_family, with_caption
-from srvctl.collectors.ai import parse_api_ps, parse_api_tags, parse_ollama_list
 from srvctl.collectors.raid import parse_mdstat
 from srvctl.tui import compute_layout
 
@@ -44,30 +43,6 @@ class ArtTests(unittest.TestCase):
         ascii_rows = graph([25, 75], 5, 2, utf8=False)
         for row in ascii_rows:
             row.encode("ascii")
-
-
-class AIParseTests(unittest.TestCase):
-    def test_api_tags_and_ps(self):
-        tags = {"models": [{"name": "qwen3:4b", "size": 2_500_000_000,
-                            "details": {"family": "qwen3", "parameter_size": "4.0B",
-                                        "quantization_level": "Q4_K_M"}}]}
-        models = parse_api_tags(tags)
-        self.assertEqual(models[0].name, "qwen3:4b")
-        self.assertEqual(models[0].size, "2.5 GB")
-        self.assertEqual(models[0].params, "4.0B")
-        ps = {"models": [{"name": "qwen3:4b", "size": 4_000_000_000, "size_vram": 0,
-                          "expires_at": "2026-12-11T16:40:00-05:00", "context_length": 4096}]}
-        loaded = parse_api_ps(ps)
-        self.assertTrue(loaded[0].loaded)
-        self.assertEqual(loaded[0].processor, "100% CPU")
-        self.assertEqual(loaded[0].until, "16:40")
-        self.assertEqual(loaded[0].context, 4096)
-
-    def test_cli_list(self):
-        text = ("NAME             ID              SIZE      MODIFIED\n"
-                "llama3.2:latest  a80c4f17acd5    2.0 GB    3 weeks ago\n")
-        models = parse_ollama_list(text)
-        self.assertEqual([(m.name, m.size) for m in models], [("llama3.2:latest", "2.0 GB")])
 
 
 class RaidTests(unittest.TestCase):

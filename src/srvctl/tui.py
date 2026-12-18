@@ -8,10 +8,10 @@ import time
 from collections import deque
 from typing import List, Optional, Tuple
 
-from .art import MODEL_ART, PANEL_ART, graph, model_family, with_caption
+from .art import PANEL_ART, graph
 from .checks import evaluate, overall
 from .config import AppConfig
-from .model import Alert, Snapshot, Workload
+from .model import Alert, Snapshot
 from .snapshot import SlowWorker, Snapshotter
 from .util import (
     bar_chars,
@@ -28,35 +28,33 @@ Line = Tuple[str, str]  # text, colour tag
 TITLES = {
     "cpu": "CPU",
     "memory": "Memory",
-    "workloads": "AI / Virtualization",
+    "raid": "RAID / Disks",
     "network": "Network",
     "disk": "Disk / Inodes",
     "diskio": "Disk I/O",
-    "services": "Services (systemd)",
-    "security": "Security / Access",
+    "services": "Services (OpenRC)",
+    "gentoo": "Gentoo",
     "sensors": "Sensors / Hardware",
     "processes": "Top processes",
     "alerts": "Alerts",
     "history": "History",
-    "updates": "Patching",
-    "journal": "Recent journal",
+    "klog": "Kernel log (disk errors)",
 }
 
 ICONS = {
     "cpu": "\u25c6",
     "memory": "\u25a4",
-    "workloads": "\u25c8",
+    "raid": "\u25c8",
     "network": "\u21c5",
     "disk": "\u25a3",
     "diskio": "\u25a6",
     "services": "\u25cf",
-    "security": "\u25c7",
+    "gentoo": "\u25c7",
     "sensors": "\u25c9",
     "processes": "\u25b8",
     "alerts": "!",
     "history": "\u223f",
-    "updates": "\u21bb",
-    "journal": "\u2261",
+    "klog": "\u2261",
 }
 
 # A compact two-line block-font wordmark.  Only drawn on wide terminals with a
@@ -71,10 +69,10 @@ SORTS = ["cpu", "mem", "time", "pid"]
 
 # Minimum text width a panel needs before we put art beside its content.
 ART_MIN_TEXT = {
-    "workloads": 34,
+    "raid": 34,
     "sensors": 34,
     "disk": 30,
-    "security": 26,
+    "gentoo": 26,
     "services": 24,
 }
 
@@ -125,12 +123,12 @@ def compute_layout(
         bottom = max(3, body_h - row1 - row2)
         placements = _split_row(
             0, header, w, row1,
-            [("cpu", 0.34), ("memory", 0.28), ("workloads", 0.38)],
+            [("cpu", 0.34), ("memory", 0.28), ("raid", 0.38)],
         )
         placements += _split_row(
             0, header + row1, w, row2,
             [("disk", 0.24), ("diskio", 0.14), ("network", 0.20),
-             ("services", 0.21), ("security", 0.21)],
+             ("services", 0.21), ("gentoo", 0.21)],
         )
         placements += _bottom_row(0, header + row1 + row2, w, bottom, with_sensors=True)
         return placements
@@ -153,11 +151,11 @@ def compute_layout(
     )
     placements += _split_row(
         0, header + row1, w, row2,
-        [("disk", 0.34), ("network", 0.33), ("workloads", 0.33)],
+        [("disk", 0.34), ("network", 0.33), ("raid", 0.33)],
     )
     placements += _split_row(
         0, header + row1 + row2, w, row3,
-        [("services", 0.34), ("security", 0.33), ("sensors", 0.33)],
+        [("services", 0.34), ("gentoo", 0.33), ("sensors", 0.33)],
     )
     placements += _bottom_row(0, header + row1 + row2 + row3, w, bottom)
     return placements
@@ -182,9 +180,9 @@ def _bottom_row(
     if with_sensors and rest >= 12:
         journal_h = max(4, min(8, rest // 3))
         placements.append(("history", x + proc_w, y + alerts_h, right_w, rest - journal_h))
-        placements.append(("journal", x + proc_w, y + h - journal_h, right_w, journal_h))
+        placements.append(("klog", x + proc_w, y + h - journal_h, right_w, journal_h))
     elif rest >= 3:
-        placements.append(("journal", x + proc_w, y + alerts_h, right_w, rest))
+        placements.append(("klog", x + proc_w, y + alerts_h, right_w, rest))
     return placements
 
 
@@ -220,7 +218,7 @@ class Dashboard:
         self.proc_filter = ""
         self.selected = 0
         self.proc_offset = 0
-        self.journal_offset = 0
+        self.klog_offset = 0
         self.maximized: Optional[str] = None
         self.paused = False
         self.utf8 = bar_chars()[0] == "\u2588"
@@ -385,12 +383,12 @@ class Dashboard:
         elif key == curses.KEY_HOME:
             if self.focus == "processes":
                 self.selected = self.proc_offset = 0
-            elif self.focus == "journal":
-                self.journal_offset = 0
+            elif self.focus == "klog":
+                self.klog_offset = 0
             self._dirty = True
         elif key == curses.KEY_END:
-            if self.focus == "journal" and self.snapshot and self.snapshot.slow:
-                self.journal_offset = max(0, len(self.snapshot.slow.journal.lines) - 1)
+            if self.focus == "klog" and self.snapshot and self.snapshot.slow:
+                self.klog_offset = max(0, len(self.snapshot.slow.klog.errors) - 1)
             self._dirty = True
         elif key in (curses.KEY_RESIZE,):
             self._dirty = True
@@ -415,11 +413,11 @@ class Dashboard:
             total = len(self._filtered_procs())
             if total:
                 self.selected = max(0, min(total - 1, self.selected + delta))
-        elif self.focus == "journal":
+        elif self.focus == "klog":
             lines = 0
             if self.snapshot.slow:
-                lines = len(self.snapshot.slow.journal.lines)
-            self.journal_offset = max(0, min(max(0, lines - 1), self.journal_offset + delta))
+                lines = len(self.snapshot.slow.klog.errors)
+            self.klog_offset = max(0, min(max(0, lines - 1), self.klog_offset + delta))
 
     def _prompt(self, label: str) -> str:
         height, width = self.stdscr.getmaxyx()
@@ -456,18 +454,16 @@ class Dashboard:
             "r         refresh now (fast + slow)",
             "+ / -     change refresh interval",
             "Tab       move focus between panels",
-            "j / k     select processes or scroll journal",
+            "j / k     select processes or scroll kernel log",
             "PgUp/PgDn scroll faster",
             "s         cycle process sort (cpu/mem/time/pid)",
             "/         filter processes",
             "e         maximise focused panel (full process table)",
             "? / F1    this help",
             "",
-            "Workloads (VMs + AI) are auto-detected from qemu,",
-            "libvirt, ollama, llama.cpp and vLLM processes.",
-            "Ollama models and hwmon temperatures are listed",
-            "when available; md RAID arrays appear under Disk.",
-            "Slow checks (services, journal, dnf, security)",
+            "RAID / Disks shows md arrays, rebuild progress",
+            "and per-disk SMART health and temperature.",
+            "Slow checks (OpenRC, kernel log, portage, SMART)",
             "refresh every %ds in the background." % int(self.cfg.slow_refresh),
         ]
         height, width = self.stdscr.getmaxyx()
@@ -698,19 +694,17 @@ class Dashboard:
                 title = "Processes [%s] full" % self.proc_sort
             else:
                 title = "Top %d processes [%s]" % (self.cfg.process_rows, self.proc_sort)
-        elif name == "workloads" and self.snapshot:
-            report = self.snapshot.workloads
-            title += " %dv/%da" % (len(report.vms), len(report.ai))
-            if self.snapshot.ai.loaded:
-                name = self._short_model(self.snapshot.ai.loaded[0].name, 24).split(":")[0]
-                title += "  %s %s" % ("\u25b6" if self.utf8 else ">", name)
+        elif name == "raid" and self.snapshot:
+            arrays = self.snapshot.raid
+            bad = sum(1 for a in arrays if a.degraded)
+            title += " %d array(s)%s" % (len(arrays), (" %d degraded" % bad) if bad else "")
         elif name == "sensors" and self.snapshot and self.snapshot.sensors.max_temp is not None:
             title += "  max %.0f%s" % (
                 self.snapshot.sensors.max_temp,
                 "\u00b0C" if self.utf8 else "C",
             )
-        elif name == "journal" and self.snapshot and self.snapshot.slow:
-            title += " (%s, errors)" % self.snapshot.slow.journal.window
+        elif name == "klog" and self.snapshot and self.snapshot.slow:
+            title += " (%s)" % (self.snapshot.slow.klog.source or "n/a")
         return title
 
     # --------------------------------------------------------------- content
@@ -720,8 +714,8 @@ class Dashboard:
             return self._cpu_content(width, height)
         if name == "memory":
             return self._memory_content(width, height)
-        if name == "workloads":
-            return self._workloads_content(width, height)
+        if name == "raid":
+            return self._raid_content(width, height)
         if name == "disk":
             return self._disk_content(width, height)
         if name == "diskio":
@@ -730,16 +724,14 @@ class Dashboard:
             return self._network_content(width, height)
         if name == "services":
             return self._services_content(width, height)
-        if name == "security":
-            return self._security_content(width, height)
+        if name == "gentoo":
+            return self._gentoo_content(width, height)
         if name == "sensors":
             return self._sensors_content(width, height)
         if name == "alerts":
             return self._alerts_content(width, height, alerts)
-        if name == "updates":
-            return self._updates_content(height)
-        if name == "journal":
-            return self._journal_content(width, height)
+        if name == "klog":
+            return self._klog_content(width, height)
         if name == "processes":
             return self._process_content(width, height)
         if name == "history":
@@ -899,164 +891,72 @@ class Dashboard:
         lines += self._graph_lines("mem", width, min(10, height - len(lines)), tag="mag", grade=True)
         return lines[: max(1, height)]
 
-    def _workload_line(self, item: Workload, width: int) -> str:
-        label = item.name
-        if item.kind == "ai" and item.detail:
-            label = "%s:%s" % (item.name, item.detail)
-        kind = "VM " if item.kind == "vm" else "AI "
-        bullet = "\u25cf" if self.utf8 else "*"
-        rss = human_bytes(item.rss)
-        if width >= 40:
-            name_w = max(10, min(20, width - 28))
-            text = "%s %s%-*s %s %3.0f%% %6s" % (
-                bullet,
-                kind,
-                name_w,
-                label[:name_w],
-                make_bar(item.cpu, 6),
-                item.cpu,
-                rss,
-            )
-        elif width >= 28:
-            name_w = max(6, width - 22)
-            text = "%s %s%-*s %4.0f%% %6s" % (
-                bullet,
-                kind,
-                name_w,
-                label[:name_w],
-                item.cpu,
-                rss,
-            )
-        else:
-            name_w = max(3, width - 11)
-            text = "%s %s%-*s %3.0f%%" % (
-                bullet,
-                kind,
-                name_w,
-                label[:name_w],
-                item.cpu,
-            )
-        return text
-
-    def _workload_tag(self, item: Workload) -> str:
-        if item.cpu >= 90:
-            return "crit"
-        if item.cpu >= 50:
-            return "warn"
-        return "vm" if item.kind == "vm" else "ai"
-
-    def _workloads_content(self, width: int, height: int) -> List[Line]:
+    def _raid_content(self, width: int, height: int) -> List[Line]:
         assert self.snapshot is not None
-        report = self.snapshot.workloads
-        ai = self.snapshot.ai
-        vms = report.vms
-        # Ollama's own server process is noise when we list its models below.
-        procs = [w for w in report.ai if not (ai.available and w.name == "ollama" and not w.detail)]
+        th = self.cfg.thresholds
         lines: List[Line] = []
-        if vms or procs or report.containers:
-            summary = "VMs %d  AI procs %d" % (len(vms), len(procs))
-            if report.containers:
-                summary += "  containers %d" % report.containers
-            lines.append((summary, "accent"))
-            for item in vms + procs:
-                lines.append((self._workload_line(item, width), self._workload_tag(item)))
-        if ai.available:
-            head = "Ollama"
-            if ai.version:
-                head += " " + ai.version
-            head += "  %d model(s)  %d loaded" % (len(ai.models), len(ai.loaded))
-            lines.append((head[:width], "accent" if ai.loaded else "dim"))
-            bullet = "\u25cf" if self.utf8 else "*"
-            ring = "\u25cb" if self.utf8 else "o"
-            for model in ai.loaded:
-                name_w = max(8, width - 12)
-                text = "%s %-*s %9s" % (bullet, name_w, self._short_model(model.name, name_w), model.size)
-                lines.append((text[:width], "ai"))
-                info = "  ".join(
-                    part
-                    for part in (
-                        model.params,
-                        model.quant,
-                        model.processor,
-                        ("ctx %d" % model.context) if model.context else "",
-                        ("until %s" % model.until) if model.until and len(model.until) <= 8 else "",
-                    )
-                    if part
-                )
-                if info:
-                    lines.append(("   " + info[: max(0, width - 3)], "dim"))
-            loaded = {model.name for model in ai.loaded}
-            idle = [model for model in ai.models if model.name not in loaded]
-            room = height - len(lines)
-            for index, model in enumerate(idle):
-                if room <= 0:
+        for array in self.snapshot.raid:
+            if array.degraded or array.state == "inactive":
+                tag = "crit"
+            elif array.sync_action != "idle":
+                tag = "warn"
+            else:
+                tag = "ok"
+            head = "%s %s %s [%s] %s" % (
+                array.name, array.level or "?", array.state, array.bitmap or "-",
+                human_bytes(array.size) + "B" if array.size else "",
+            )
+            lines.append((head.strip()[:width], tag))
+            if array.progress is not None:
+                bar = make_bar(array.progress, max(4, min(20, width - 24)))
+                text = " %s %s %5.1f%% %s" % (array.sync_action, bar, array.progress, array.eta)
+                lines.append((text[:width], "warn"))
+            members = " ".join(array.members)
+            if array.failed:
+                members += "  failed: " + " ".join(array.failed)
+            if array.spares:
+                members += "  spare: " + " ".join(array.spares)
+            lines.append((" " + members[: max(0, width - 1)], "crit" if array.failed else "dim"))
+        if not self.snapshot.raid:
+            lines.append(("no md arrays — srvctl raid create", "dim"))
+        slow = self.snapshot.slow
+        unit = "\u00b0C" if self.utf8 else "C"
+        if slow is not None:
+            for rep in slow.smart:
+                if len(lines) >= height:
                     break
-                if room == 1 and index < len(idle) - 1:
-                    lines.append(("  +%d more model(s)" % (len(idle) - index), "dim"))
-                    break
-                extra = model.params if model.params and width >= 40 else ""
-                name_w = max(8, width - 10 - (len(extra) + 1 if extra else 0))
-                text = "%s %-*s %s%7s" % (
-                    ring, name_w, self._short_model(model.name, name_w),
-                    (extra + " ") if extra else "", model.size,
+                if not rep.available:
+                    lines.append(("%-8s SMART %s" % (rep.device, rep.note or "n/a"), "dim"))
+                    continue
+                tag = "ok"
+                if rep.passed is False:
+                    tag = "crit"
+                elif (rep.reallocated or 0) or (rep.pending or 0) or (rep.uncorrectable or 0):
+                    tag = "warn"
+                temp = "" if rep.temp_c is None else "%d%s" % (rep.temp_c, unit)
+                if rep.temp_c is not None and rep.temp_c >= th.temp_crit:
+                    tag = "crit"
+                elif rep.temp_c is not None and rep.temp_c >= th.temp_warn and tag == "ok":
+                    tag = "warn"
+                health = {True: "PASSED", False: "FAILED", None: "?"}[rep.passed]
+                text = "%-8s %-6s %5s realloc %s pend %s" % (
+                    rep.device, health, temp,
+                    "-" if rep.reallocated is None else rep.reallocated,
+                    "-" if rep.pending is None else rep.pending,
                 )
-                lines.append((text[:width], "dim"))
-                room -= 1
-        elif not lines:
-            lines.append(("no VM / AI workloads", "dim"))
-            lines.append(("qemu, libvirt, ollama, llama.cpp", "dim"))
-            lines.append(("and vLLM are auto-detected", "dim"))
-        if report.virt_services and len(lines) < height:
-            lines.append(("virt " + ", ".join(report.virt_services[:4]), "dim"))
+                lines.append((text[:width], tag))
         return lines[: max(1, height)]
-
-    def _short_model(self, name: str, width: int) -> str:
-        # "hf.co/Org/Model-GGUF:Q4_K_M" -> "Model-GGUF:Q4_K_M"
-        if "/" in name:
-            name = name.rsplit("/", 1)[-1]
-        if name.endswith(":latest"):
-            name = name[: -len(":latest")]
-        if len(name) > width:
-            name = name[: max(1, width - 1)] + ("\u2026" if self.utf8 else "~")
-        return name
 
     def _panel_art(self, name: str):
         """Return (art lines, colour tag) for panels that get decoration."""
         if self.snapshot is None:
             return None
-        if name == "workloads":
-            return self._ai_art()
         if name == "sensors":
             return PANEL_ART["chip"], "accent"
         if name == "disk":
             return PANEL_ART["disk"], "dim"
         if name == "services":
             return PANEL_ART["gear"], "dim"
-        if name == "security" and self.snapshot.slow is not None:
-            sec = self.snapshot.slow.security
-            good = sec.selinux == "Enforcing" and sec.firewall in ("running", "active", "nftables active")
-            return PANEL_ART["lock"], "ok" if good else "warn"
-        return None
-
-    def _ai_art(self):
-        snap = self.snapshot
-        ai = snap.ai
-        if ai.loaded:
-            model = ai.loaded[0]
-            key = model_family(model.name, model.family)
-            base = self._short_model(model.name, 40).split(":")[0]
-            sub = " ".join(part for part in (model.params, model.quant) if part)
-            return with_caption(MODEL_ART[key], [base, sub or key]), "ai"
-        runners = [w for w in snap.workloads.ai if w.detail]
-        if runners:
-            item = runners[0]
-            key = model_family(item.detail, item.name)
-            return with_caption(MODEL_ART[key], [item.detail, item.name]), "ai"
-        if snap.workloads.vms:
-            count = len(snap.workloads.vms)
-            return with_caption(PANEL_ART["vm"], ["%d VM%s" % (count, "" if count == 1 else "s")]), "vm"
-        if ai.available or snap.workloads.ai:
-            return with_caption(MODEL_ART["sleep"], ["no model loaded"]), "dim"
         return None
 
     def _disk_content(self, width: int, height: int) -> List[Line]:
@@ -1175,57 +1075,47 @@ class Dashboard:
             return [("collecting\u2026", "dim")]
         services = slow.services
         if not services.available:
-            return [("systemd unavailable", "dim")]
-        bullet = "\u25cf" if make_bar(0, 1)[0] == "\u2591" else "*"
+            return [((services.note or "OpenRC unavailable")[:width], "dim")]
+        bullet = "\u25cf" if self.utf8 else "*"
         lines: List[Line] = []
-        if services.failed:
-            lines.append(("failed %d: %s" % (len(services.failed), ", ".join(services.failed[:2])), "crit"))
+        if services.bad:
+            for entry in services.bad[: max(1, height - 1)]:
+                lines.append(("%s %-12s %s" % (bullet, entry.name[:12], entry.state), "crit"))
         else:
-            lines.append(("failed units: none", "ok"))
-        for entry in services.watched[: max(1, height - 3)]:
-            if entry.active == "failed":
-                tag = "crit"
-            elif entry.active == "active":
-                tag = "ok"
-            elif entry.load_state == "not-found":
-                tag = "dim"
-            else:
-                tag = "warn"
-            state = entry.active if entry.load_state != "not-found" else "not-found"
-            lines.append(("%s %-10s %s" % (bullet, entry.name[:10], state), tag))
-        if services.timers and len(lines) < height:
-            timer, nxt = services.timers[0]
-            lines.append(("timer %s %s" % (timer[:12], nxt[:16]), "dim"))
-        return lines
+            lines.append(("all runlevel services OK", "ok"))
+        started = sum(1 for e in services.entries if e.state == "started")
+        if len(lines) < height:
+            lines.append(("%d started / %d listed" % (started, len(services.entries)), "dim"))
+        return lines[: max(1, height)]
 
-    def _security_content(self, width: int, height: int) -> List[Line]:
+    def _gentoo_content(self, width: int, height: int) -> List[Line]:
         assert self.snapshot is not None
         slow = self.snapshot.slow
         if slow is None:
             return [("collecting\u2026", "dim")]
-        security = slow.security
-        journal = slow.journal
-        selinux_tag = "ok" if security.selinux == "Enforcing" else (
-            "dim" if security.selinux in ("unavailable", "unknown") else "warn"
-        )
-        firewall_tag = "ok" if security.firewall in ("running", "active", "nftables active") else (
-            "dim" if security.firewall in ("not installed", "unknown") else "warn"
-        )
+        p = slow.portage
+        th = self.cfg.thresholds
+        if p.sync_age_days is None:
+            sync = ("sync  unknown", "dim")
+        else:
+            tag = "crit" if p.sync_age_days >= th.sync_crit_days else (
+                "warn" if p.sync_age_days >= th.sync_warn_days else "ok")
+            sync = ("sync  %.1f day(s) ago" % p.sync_age_days, tag)
+        pending = "checking\u2026" if p.pending_updates is None else str(p.pending_updates)
         lines: List[Line] = [
-            ("SELinux  %s" % security.selinux, selinux_tag),
-            ("Firewall %s" % security.firewall, firewall_tag),
-            (
-                "ssh fails %s  oom %s"
-                % (
-                    "?" if security.failed_ssh is None else security.failed_ssh,
-                    "?" if journal.oom is None else journal.oom,
-                ),
-                "warn" if (security.failed_ssh or 0) >= self.cfg.thresholds.ssh_fail_warn else "dim",
-            ),
-            ("listening %d  failed units %d" % (security.listening, security.failed_units), "dim"),
-            ("users %s" % (", ".join(security.users)[: max(4, width)] if security.users else "none"), "dim"),
+            sync,
+            ("@world updates  %s" % pending, "warn" if p.pending_updates else "dim"),
         ]
-        return lines[: max(1, height)]
+        if p.glsa is None:
+            lines.append(("GLSA  n/a", "dim"))
+        else:
+            lines.append(("GLSA  %s" % (", ".join(p.glsa) or "none"), "warn" if p.glsa else "ok"))
+        lines.append(("._cfg updates  %d" % len(p.cfg_updates), "warn" if p.cfg_updates else "ok"))
+        if p.kernel_mismatch:
+            lines.append((p.kernel_mismatch[:width], "warn"))
+        for note in p.notes:
+            lines.append((note[:width], "dim"))
+        return [(text[:width], tag) for text, tag in lines][: max(1, height)]
 
     def _sensors_content(self, width: int, height: int) -> List[Line]:
         assert self.snapshot is not None
@@ -1297,54 +1187,24 @@ class Dashboard:
             lines.append(("slow checks failed: %s" % error[: max(10, width - 20)], "crit"))
         return lines[: max(1, height)]
 
-    def _updates_content(self, height: int) -> List[Line]:
+    def _klog_content(self, width: int, height: int) -> List[Line]:
         assert self.snapshot is not None
         slow = self.snapshot.slow
         if slow is None:
             return [("collecting\u2026", "dim")]
-        updates = slow.updates
-        if not updates.available:
-            return [("dnf unavailable/disabled", "dim")]
-        reboot = updates.reboot_required
-        lines: List[Line] = [
-            (
-                "updates %s  security %s"
-                % (
-                    "?" if updates.updates is None else updates.updates,
-                    "?" if updates.security is None else updates.security,
-                ),
-                "warn" if (updates.security or 0) > 0 else "",
-            ),
-            (
-                "reboot %s" % ("unknown" if reboot is None else ("required" if reboot else "not required")),
-                "warn" if reboot else "dim",
-            ),
-            (
-                "restart services %s"
-                % ("?" if updates.restart_services is None else updates.restart_services),
-                "dim",
-            ),
-        ]
-        return lines[: max(1, height)]
-
-    def _journal_content(self, width: int, height: int) -> List[Line]:
-        assert self.snapshot is not None
-        slow = self.snapshot.slow
-        if slow is None:
-            return [("collecting\u2026", "dim")]
-        journal = slow.journal
-        if not journal.available:
-            return [("journald unavailable", "dim")]
-        if not journal.lines:
-            return [("no matching entries", "dim")]
-        lines = list(reversed(journal.lines))
-        start = min(self.journal_offset, max(0, len(lines) - 1))
+        klog = slow.klog
+        if not klog.available:
+            return [((klog.note or "kernel log unavailable")[:width], "dim")]
+        if not klog.errors:
+            return [("no disk or I/O errors", "ok")]
+        lines = list(reversed(klog.errors))
+        start = min(self.klog_offset, max(0, len(lines) - 1))
         out: List[Line] = []
-        for line in lines[start:]:
-            text = line if len(line) <= width else line[: max(0, width - 1)] + "\u2026"
-            lowered = text.lower()
-            tag = "warn" if any(word in lowered for word in ("fail", "error", "crit", "denied", "oom")) else ""
-            out.append((text, tag))
+        for err in lines[start:]:
+            text = "%s %-7s %s" % (err.when[5:16].replace("T", " "), err.device, err.message)
+            if len(text) > width:
+                text = text[: max(0, width - 1)] + "\u2026"
+            out.append((text, "warn"))
             if len(out) >= height:
                 break
         return out
