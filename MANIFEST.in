@@ -1,0 +1,7 @@
+include README.md
+include LICENSE
+include config.example.ini
+include conftest.py
+recursive-include tests *.py
+recursive-include contrib *
+recursive-include packaging *
