@@ -1,0 +1,16 @@
+{"blockdevices": [
+ {"name":"sda","path":"/dev/sda","size":2000398934016,"model":"WDC WD20EZBX","serial":"WD-AAA","rota":true,"type":"disk","fstype":null,"mountpoints":[null],
+  "children":[
+   {"name":"sda1","path":"/dev/sda1","size":1073741824,"model":null,"serial":null,"rota":true,"type":"part","fstype":"vfat","mountpoints":["/boot"]},
+   {"name":"sda2","path":"/dev/sda2","size":8589934592,"model":null,"serial":null,"rota":true,"type":"part","fstype":"swap","mountpoints":["[SWAP]"]},
+   {"name":"sda3","path":"/dev/sda3","size":1990000000000,"model":null,"serial":null,"rota":true,"type":"part","fstype":"ext4","mountpoints":["/"]}
+  ]},
+ {"name":"sdb","path":"/dev/sdb","size":1000204886016,"model":"ST1000DM010","serial":"Z9A1","rota":true,"type":"disk","fstype":null,"mountpoints":[null]},
+ {"name":"sdc","path":"/dev/sdc","size":1000204886016,"model":"ST1000DM010","serial":"Z9A2","rota":true,"type":"disk","fstype":null,"mountpoints":[null]},
+ {"name":"sdd","path":"/dev/sdd","size":1000204886016,"model":"WDC WD10EZEX","serial":"WD-BBB","rota":true,"type":"disk","fstype":null,"mountpoints":[null]},
+ {"name":"sde","path":"/dev/sde","size":1000204886016,"model":"WDC WD10EZEX","serial":"WD-CCC","rota":true,"type":"disk","fstype":"ext4","mountpoints":[null]},
+ {"name":"sdf","path":"/dev/sdf","size":1000204886016,"model":"WDC WD10EZEX","serial":"WD-DDD","rota":true,"type":"disk","fstype":"linux_raid_member","mountpoints":[null]},
+ {"name":"sdg","path":"/dev/sdg","size":500107862016,"model":"USB","serial":"U1","rota":true,"type":"disk","fstype":null,"mountpoints":[null],
+  "children":[{"name":"sdg1","path":"/dev/sdg1","size":500000000000,"model":null,"serial":null,"rota":true,"type":"part","fstype":"ntfs","mountpoints":["/mnt/usb"]}]},
+ {"name":"zram0","path":"/dev/zram0","size":8000000000,"model":null,"serial":null,"rota":false,"type":"disk","fstype":"swap","mountpoints":["[SWAP]"]}
+]}

@@ -1,0 +1,7 @@
+2026-12-18T09:00:01,000000+00:00 usb 1-2: new high-speed USB device number 3
+2026-12-18T09:10:11,123456+00:00 blk_update_request: I/O error, dev sdc, sector 123456 op 0x0:(READ) flags 0x0
+2026-12-18T09:10:12,000000+00:00 sd 2:0:0:0: [sdc] tag#5 FAILED Result: hostbyte=DID_OK driverbyte=DRIVER_OK
+2026-12-18T09:12:00,000000+00:00 Buffer I/O error on dev sdb1, logical block 42, async page read
+2026-12-18T09:13:00,000000+00:00 md/raid1:md0: Disk failure on sdc, disabling device.
+2026-12-18T09:14:00,000000+00:00 ata3.00: failed command: READ FPDMA QUEUED
+2026-12-18T09:15:00,000000+00:00 EXT4-fs (sda3): mounted filesystem with ordered data mode

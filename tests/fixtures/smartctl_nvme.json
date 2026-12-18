@@ -1,0 +1,3 @@
+{"smartctl":{"exit_status":0},"device":{"name":"/dev/nvme0n1","type":"nvme"},
+ "smart_status":{"passed":true},"temperature":{"current":41},
+ "nvme_smart_health_information_log":{"temperature":41,"media_errors":0,"power_on_hours":5120,"num_err_log_entries":3}}

@@ -1,0 +1,9 @@
+{"smartctl":{"exit_status":0},"device":{"name":"/dev/sdb"},"model_name":"ST1000DM010",
+ "smart_status":{"passed":true},"temperature":{"current":34},"power_on_time":{"hours":21034},
+ "ata_smart_attributes":{"table":[
+  {"id":5,"name":"Reallocated_Sector_Ct","raw":{"value":0}},
+  {"id":9,"name":"Power_On_Hours","raw":{"value":21034}},
+  {"id":194,"name":"Temperature_Celsius","raw":{"value":34}},
+  {"id":197,"name":"Current_Pending_Sector","raw":{"value":0}},
+  {"id":198,"name":"Offline_Uncorrectable","raw":{"value":0}}]},
+ "ata_smart_error_log":{"summary":{"count":0}}}

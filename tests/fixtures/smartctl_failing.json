@@ -1,0 +1,8 @@
+{"smartctl":{"exit_status":8},"device":{"name":"/dev/sdc"},
+ "smart_status":{"passed":false},"temperature":{"current":52},
+ "ata_smart_attributes":{"table":[
+  {"id":5,"name":"Reallocated_Sector_Ct","raw":{"value":8}},
+  {"id":9,"name":"Power_On_Hours","raw":{"value":40100}},
+  {"id":197,"name":"Current_Pending_Sector","raw":{"value":2}},
+  {"id":198,"name":"Offline_Uncorrectable","raw":{"value":1}}]},
+ "ata_smart_error_log":{"summary":{"count":14}}}
