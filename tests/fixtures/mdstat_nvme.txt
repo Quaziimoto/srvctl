@@ -1,0 +1,11 @@
+Personalities : [raid1] [raid10]
+md127 : active raid1 nvme1n1[1] nvme0n1[0]
+      976630464 blocks super 1.2 [2/2] [UU]
+
+md2 : active raid10 sde[3] sdd[2] sdc[1] sdb[0] sdf[4](S)
+      1953260544 blocks super 1.2 512K chunks 2 near-copies [4/4] [UUUU]
+
+md3 : inactive sdg[0](S)
+      976630464 blocks super 1.2
+
+unused devices: <none>

@@ -175,6 +175,16 @@ class RaidArray:
     state: str = ""
     devices: int = 0
     size: int = 0
+    members: List[str] = field(default_factory=list)
+    failed: List[str] = field(default_factory=list)
+    spares: List[str] = field(default_factory=list)
+    bitmap: str = ""
+    degraded: bool = False
+    sync_action: str = "idle"
+    progress: Optional[float] = None
+    eta: str = ""
+    mismatch_cnt: Optional[int] = None
+    uuid: str = ""
 
 
 @dataclass
