@@ -227,3 +227,32 @@ def test_only_executor_failure_lines_are_red(app):
     assert tags["    0 inodes failed to allocate (none)"] == ""
     assert tags["step 2 (mount it) failed: exit 32: busy"] == "crit"
     assert tags["error: something broke"] == "crit"
+
+
+def test_arrows_select_disks_when_no_arrays(app):
+    app.snapshot.raid = []
+    keys(app, "2", curses.KEY_DOWN)
+    assert app.selections["raid"].key == "disk:sdg"
+    keys(app, "c")
+    assert app.flow.kind == "create"
+    assert app.flow.form.widget("disks").chosen() == ["sdg"]
+
+
+def test_create_with_unusable_disk_selected_ticks_nothing(app):
+    app.snapshot.raid = []
+    keys(app, "2", "c")  # selection on sda, the system disk
+    assert app.flow.form.widget("disks").chosen() == []
+
+
+def test_array_actions_with_disk_selected_ask_for_array(app):
+    app.snapshot.raid = []
+    keys(app, "2", "s")
+    assert app.flow.state == "message"
+    assert "select an array first" in app.flow.message
+
+
+def test_scroll_stops_when_end_visible(app):
+    app.body_h = 20
+    for _ in range(50):
+        keys(app, "5", curses.KEY_DOWN)  # gentoo tab: a few lines, nothing selectable
+    assert app.offsets["gentoo"] == 0

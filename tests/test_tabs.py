@@ -25,7 +25,8 @@ def test_tab_order():
 
 def test_raid_view_items():
     view = raid_view(_snapshot(), ELIG, 80)
-    assert view.items == ["md0", "md0:sdb", "md0:sdc", "md1", "md1:sdd", "md1:sde", "md1:sdf"]
+    assert view.items == ["md0", "md0:sdb", "md0:sdc", "md1", "md1:sdd", "md1:sde", "md1:sdf",
+                          "disk:sda", "disk:sdg"]
     assert len(view.item_rows) == len(view.items)
     assert view.lines[view.item_rows[0]][0].startswith("md0")
     texts = [t for t, _ in view.lines]
@@ -36,7 +37,7 @@ def test_raid_view_items():
 def test_raid_view_no_arrays():
     view = raid_view(Snapshot(timestamp=1.0), ELIG, 80)
     assert "No arrays yet \u2014 press c to create one" in view.lines[0][0]
-    assert view.items == []
+    assert view.items == ["disk:sda", "disk:sdg"]
 
 
 def test_services_view_problems_first():
@@ -82,7 +83,7 @@ def test_selection_survives_reorder():
     old_index = reordered.items.index("md1")
     sel.sync(gone)
     assert sel.key == gone.items[min(old_index, len(gone.items) - 1)]
-    sel.sync(raid_view(Snapshot(timestamp=1.0), ELIG, 80))
+    sel.sync(raid_view(Snapshot(timestamp=1.0), [], 80))
     assert sel.key is None
 
 
@@ -111,3 +112,12 @@ def test_views_before_slow_data():
     for view in (services_view(snap, 80), gentoo_view(snap, 80), errors_view(snap, 80),
                  disks_view(snap, [], AppConfig(), 80)):
         assert view.lines
+
+
+def test_clamp_offset():
+    from srvctl.tabs import clamp_offset
+
+    assert clamp_offset(5, total=10, body_h=20) == 0
+    assert clamp_offset(50, total=30, body_h=20) == 10
+    assert clamp_offset(-3, total=30, body_h=20) == 0
+    assert clamp_offset(4, total=30, body_h=20) == 4

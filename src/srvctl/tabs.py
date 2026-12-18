@@ -24,6 +24,12 @@ TAB_TITLES = {
     "errors": "Errors",
 }
 COLLECTING = ("collecting\u2026", "dim")
+DISK_PREFIX = "disk:"  # RAID-tab items for disks outside any array, e.g. "disk:sdb"
+
+
+def clamp_offset(offset: int, total: int, body_h: int) -> int:
+    """Scroll offset that never scrolls past the point where the last line is visible."""
+    return max(0, min(offset, total - body_h))
 
 
 @dataclass
@@ -99,7 +105,7 @@ def raid_view(snap: Snapshot, eligibility: List[Eligibility], width: int) -> Tab
     for e in eligibility:
         status = "usable" if e.ok else "no: " + e.reason
         view.add("  %-8s %7.0f GB  %-20s %s" % (e.disk.name, e.disk.size / 1e9, (e.disk.model or "?")[:20],
-                                                status), "ok" if e.ok else "dim", width)
+                                                status), "ok" if e.ok else "dim", width, item=DISK_PREFIX + e.disk.name)
     return view
 
 
